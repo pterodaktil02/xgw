@@ -1,0 +1,27 @@
+XGW Internal Use & ShareAlike License — Version 1.0
+
+Copyright (c) 2026 XGW contributors.
+Project: https://github.com/pterodaktil02/xgw
+
+1. Scope
+This license applies to the original XGW software and documentation made available by its copyright holders under this license ("XGW"). Third-party components, including Xray-core, and materials identified as separately licensed remain subject to their own licenses. This license does not restrict any rights granted by those licenses or by applicable law.
+
+2. Free use and modification
+The copyright holders grant everyone a worldwide, royalty-free, non-exclusive license to run, copy, study, and modify XGW for personal, educational, nonprofit, or internal organizational purposes, including the internal business operations of for-profit organizations. Employees and contractors may use XGW on behalf of their organization for those internal purposes. No payment or authorization is required for these uses. Private modifications need not be published.
+
+3. Free redistribution and share-alike
+You may redistribute XGW and modified versions without charge, provided that you retain existing copyright and attribution notices, include this license unchanged, clearly identify your modifications, and grant recipients the same rights under this license without additional restrictions. If you distribute a compiled, packaged, or containerized version, you must also provide recipients with the complete corresponding source code of the XGW portions, including your modifications and the scripts needed to build them, at no additional cost. An accessible source download accompanying the distribution is sufficient. Independent third-party works retain their own licenses.
+
+4. Commercial exploitation reserved
+Without a separate written authorization from the relevant copyright holders, you may not sell, rent, sublicense for a fee, or otherwise distribute XGW or its modified versions in exchange for payment, including as part of a paid appliance, software bundle, subscription, or paid hosted or managed XGW offering. You may not evade this restriction by charging separately for access to copies or functionality of XGW. Ordinary internal use by a business, even a profitable business, remains expressly permitted. Paying personnel or contractors to administer an organization's own internal installation is permitted; this does not authorize them to resell XGW or operate a paid XGW service for others. All commercial licensing rights not expressly granted here are reserved. Contact the project maintainers to discuss separate commercial licensing terms.
+
+5. No endorsement
+Retaining attribution does not imply endorsement. This license does not grant trademark rights or rights to third-party names, logos, or images.
+
+6. No warranty and limitation of liability
+XGW is provided AS IS, without warranties of any kind, express or implied, including fitness for a particular purpose, merchantability, non-infringement, security, or availability. To the maximum extent permitted by applicable law, copyright holders and contributors are not liable for loss or damage arising from use or inability to use XGW.
+
+7. Termination
+Your rights under this license terminate if you violate its conditions. Rights already granted to compliant recipients are unaffected. Nothing in this license limits rights that cannot be restricted under applicable law.
+
+This is a custom source-available license, not the GNU GPL or an OSI-approved open-source license.
