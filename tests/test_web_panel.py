@@ -74,6 +74,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(a.session(sid)['csrf'],item['csrf'])
         w.atomic(self.state/'auth.json',w.password_record('rotated-test-password'))
         with self.assertRaises(w.Fault):a.session(sid)
+    def test_change_password_and_access_plan(self):
+        w.atomic(self.state/'auth.json',w.password_record('test-only-credential'))
+        a=w.Auth(self.state)
+        sid,_=a.login('127.0.0.1','test-only-credential')
+        second,_=a.login('127.0.0.2','test-only-credential')
+        for current,new in [('bad','new-pass'),('test-only-credential','short')]:
+            with self.assertRaises(w.Fault): a.change_password(sid,'127.0.0.1',current,new)
+        new_sid,item=a.change_password(sid,'127.0.0.1','test-only-credential','new-pass')
+        self.assertEqual(a.session(new_sid)['csrf'],item['csrf'])
+        for old in (sid,second):
+            with self.assertRaises(w.Fault): a.session(old)
+        self.assertTrue(w.password_ok(a.record(),'new-pass'))
+        with self.assertRaises(w.Fault): a.login('127.0.0.1','test-only-credential')
+        a.login('127.0.0.1','new-pass')
+        nets=w.management_plan_networks(['192.168.1.0/24','10.100.0.0/24'],'192.168.1.26')
+        self.assertEqual(nets,['192.168.1.0/24','10.100.0.0/24'])
+        r=w.management_access_rsc(nets)
+        self.assertLess(r.index('XGW-PANEL WAN drop'),r.index('/ip firewall filter set $inbound'))
+        self.assertIn('in-interface-list=$notWan',r)
+        self.assertIn('/container envs set $env value="192.168.1.0/24,10.100.0.0/24"',r)
+        for bad in (['0.0.0.0/0'],['192.168.1.2/24'],['10.100.0.0/24'],['192.168.1.0/24','8.8.8.0/24']):
+            with self.assertRaises(w.Fault): w.management_plan_networks(bad,'192.168.1.26')
     def test_login_rate_limit(self):
         w.atomic(self.state/'auth.json',w.password_record('test-only-credential'))
         a=w.Auth(self.state)
@@ -830,6 +852,15 @@ class Tests(unittest.TestCase):
         self.assertEqual(req('POST','/api/sources/selection',selection,{**hs,'Cookie':cookie})[0],403)
         self.assertEqual(req('POST','/api/sources/selection',selection,h)[0],200)
         self.assertEqual(self.store.current()['sources'][0]['exclude_names'],['Автовыбор'])
+        change={'current':'test-only-credential','new':'new-pass'}
+        self.assertEqual(req('POST','/api/password',change,hs)[0],401)
+        self.assertEqual(req('POST','/api/password',change,{**hs,'Cookie':cookie})[0],403)
+        self.assertEqual(req('GET','/api/access',headers={'Cookie':cookie})[0],200)
+        code,raw,headers=req('POST','/api/password',change,h)
+        self.assertEqual(code,200,raw)
+        self.assertEqual(req('GET','/api/state',headers={'Cookie':cookie})[0],401)
+        cookie=headers['Set-Cookie'].split(';')[0]
+        h={**hs,'Cookie':cookie,'X-CSRF-Token':json.loads(raw)['csrf']}
         self.assertEqual(req('POST','/api/logout',{},h)[0],200)
         self.assertEqual(req('GET','/api/state',headers={'Cookie':cookie})[0],401)
 if __name__=='__main__':unittest.main()

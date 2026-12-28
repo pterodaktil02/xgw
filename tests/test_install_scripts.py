@@ -20,6 +20,16 @@ class InstallTests(unittest.TestCase):
         self.assertIn('/file remove $h',src)
         self.assertIn('XGW_INSTALL_BOOTSTRAP',src)
 
+    def test_management_wan_block_and_source_acl(self):
+        src=(ROOT/'install.rsc').read_text()
+        self.assertIn('action=drop in-interface-list=$xgwWAN out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop"',src)
+        self.assertLess(src.index('XGW-PANEL WAN drop'),src.index('XGW-PILOT WAN allow'))
+        for label in ('XGW-PANEL management inbound','XGW-PANEL management return','XGW-PANEL management PBR bypass','XGW-PANEL LAN HTTPS'):
+            rule=next(line for line in src.splitlines() if 'comment="'+label+'"' in line and ' add chain=' in line)
+            self.assertIn('interface-list=$xgwNotWAN',rule)
+            self.assertIn('address-list=XGW-MGMT',rule)
+            self.assertNotIn('interface=$xgwLAN',rule)
+
     def test_update_downloads_before_stopping_and_never_enables_gate(self):
         src=(ROOT/'update.rsc').read_text()
         self.assertIn(':local xgwSource "registry"',src)

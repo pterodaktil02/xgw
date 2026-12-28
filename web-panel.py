@@ -1179,6 +1179,27 @@ class Auth:
             if not item or not record or item["expires"]<=time.monotonic() or item["revision"]!=record["revision"]:
                 raise Fault(401,"Войдите в панель")
             return item
+    def change_password(self,sid,ip,current,new):
+        if not isinstance(new,str) or not 8<=len(new)<=256:
+            raise Fault(400,"Пароль должен содержать от 8 до 256 символов")
+        with self.lock:
+            now=time.monotonic()
+            item=self.sessions.get(sid);record=self.record()
+            if not item or not record or item["expires"]<=now or item["revision"]!=record["revision"]:
+                raise Fault(401,"Войдите в панель")
+            self.attempts={k:[t for t in v if now-t<60] for k,v in self.attempts.items() if any(now-t<60 for t in v)}
+            if len(self.attempts.get(ip,[]))>=5 or sum(map(len,self.attempts.values()))>=30:
+                raise Fault(429,"Повторите через минуту")
+            self.attempts.setdefault(ip,[]).append(now)
+            if not password_ok(record,current): raise Fault(400,"Неверный текущий пароль")
+            new_record=password_record(new)
+            atomic(self.state/"auth.json",new_record)
+            (self.state/"install-password.txt").unlink(missing_ok=True)
+            self.attempts.pop(ip,None)
+            new_sid=secrets.token_urlsafe(32)
+            item={"csrf":secrets.token_urlsafe(32),"expires":now+8*3600,"revision":new_record["revision"]}
+            self.sessions={new_sid:item}
+            return new_sid,item
     def logout(self,sid):
         with self.lock: self.sessions.pop(sid,None)
 
@@ -1241,6 +1262,8 @@ class Handler(BaseHTTPRequestHandler):
             st=self.server.store
             if method=="GET":
                 if route=="/api/session": return self.js(200,{"csrf":session["csrf"]})
+                if route=="/api/access":
+                    return self.js(200,{"networks":[str(n) for n in self.server.allowed],"client":self.client_address[0]})
                 if route=="/api/state": return self.js(200,st.current())
                 if route=="/api/outbounds": return self.js(200,st.active_nodes())
                 if route.startswith("/api/download/"):
@@ -1252,6 +1275,12 @@ class Handler(BaseHTTPRequestHandler):
             if not hmac.compare_digest(session["csrf"],self.headers.get("X-CSRF-Token","")):
                 raise Fault(403,"Неверный CSRF-токен")
             data=self.body()
+            if route=="/api/password":
+                new_sid,item=self.server.auth.change_password(sid,self.client_address[0],data.get("current"),data.get("new"))
+                return self.js(200,{"csrf":item["csrf"]},{"Set-Cookie":"xgw_session="+new_sid+"; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800"})
+            if route=="/api/access/plan":
+                networks=management_plan_networks(data.get("networks"),self.client_address[0])
+                return self.js(200,{"command":management_access_rsc(networks)})
             if route=="/api/logout":
                 self.server.auth.logout(sid)
                 return self.js(200,{"ok":True},{"Set-Cookie":"xgw_session=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
@@ -1314,6 +1343,84 @@ class Server(ThreadingHTTPServer):
         try: super().process_request_thread(request,address)
         finally: self.slots.release()
 
+def management_plan_networks(raw,client):
+    if not isinstance(raw,list) or not 1<=len(raw)<=64 or any(not isinstance(x,str) or len(x)>32 for x in raw):
+        raise Fault(400,"Укажите от 1 до 64 приватных IPv4 CIDR")
+    private=[ipaddress.IPv4Network(x) for x in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]
+    networks=[]
+    try:
+        for value in raw:
+            if "/" not in value: raise ValueError()
+            n=ipaddress.IPv4Network(value,strict=True)
+            if not any(n.subnet_of(p) for p in private): raise ValueError()
+            if str(n) not in networks: networks.append(str(n))
+        ip=ipaddress.IPv4Address(client)
+    except ValueError:
+        raise Fault(400,"Допустимы только канонические приватные IPv4 CIDR")
+    if not any(ip in ipaddress.IPv4Network(n) for n in networks):
+        raise Fault(400,"Список должен сохранять доступ с текущего IP")
+    return networks
+
+def management_access_rsc(networks):
+    # All interpolated values are canonical CIDRs validated above.
+    return r"""{
+  :local wanted [:toarray "__NETWORKS__"]
+  :onerror accessError in={
+    :local ct [/container find where name="xgw-pilot"]
+    :local env [/container envs find where list="XGW" and key="XGW_WEB_ALLOW"]
+    :if (([:len $ct] != 1) || ([:len $env] != 1)) do={ :error "Expected standard XGW container and env" }
+    :if ([/container get $ct stopped] != true) do={ :error "Stop the XGW container first" }
+    :if ([:len [/ip firewall mangle find where comment="XGW-TEST gate" and disabled=no]] > 0) do={ :error "Disable XGW gate first" }
+    :local wanAllow [/ip firewall filter find where comment="XGW-PILOT WAN allow" and chain=forward and action=accept and disabled=no]
+    :local inbound [/ip firewall filter find where comment="XGW-PANEL management inbound" and chain=forward and action=accept]
+    :local outbound [/ip firewall filter find where comment="XGW-PANEL management return" and chain=forward and action=accept]
+    :local nat [/ip firewall nat find where comment="XGW-PANEL LAN HTTPS" and chain=dstnat and action=dst-nat]
+    :local pbr [/ip firewall mangle find where comment="XGW-PANEL management PBR bypass" and chain=prerouting and action=accept]
+    :if (([:len $wanAllow] != 1) || ([:len $inbound] != 1) || ([:len $outbound] != 1) || ([:len $nat] != 1) || ([:len $pbr] != 1)) do={ :error "Expected XGW management firewall rules" }
+    :local wan [:tostr [/ip firewall filter get $wanAllow out-interface-list]]
+    :local wl [/interface list find where name=$wan]
+    :if ([:len $wl] != 1) do={ :error "WAN list not found" }
+    :if (([:len [:tostr [/interface list get $wl include]]] > 0) || ([:len [:tostr [/interface list get $wl exclude]]] > 0) || ([:len [/interface list member find where list=$wan]] = 0)) do={ :error "Expected nonempty flat WAN list" }
+    :local notWan ("!" . $wan)
+    :local drop [/ip firewall filter find where comment="XGW-PANEL WAN drop"]
+    :if ([:len $drop] > 1) do={ :error "Duplicate WAN drop" }
+    :if ([:len [/ip firewall filter find where comment="XGW-PANEL WAN drop staging"]] > 0) do={ :error "Inspect previous partial access update" }
+    :local forward [/ip firewall filter find where chain=forward]
+    :if ([:len $forward] = 0) do={ :error "Expected forward firewall rules" }
+    /ip firewall filter add chain=forward action=drop in-interface-list=$wan out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop staging" place-before=[:pick $forward 0]
+    :local fresh [/ip firewall filter find where comment="XGW-PANEL WAN drop staging"]
+    :if ([:len $fresh] != 1) do={ :error "WAN deny missing" }
+    :if ([:len $drop] = 1) do={ /ip firewall filter remove $drop }
+    /ip firewall filter set $fresh comment="XGW-PANEL WAN drop"
+    # Keep the existing restricted rules until the WAN deny is installed.
+    /ip firewall filter set $inbound in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
+    /ip firewall filter set $outbound out-interface="" out-interface-list=$notWan dst-address-list=XGW-MGMT
+    /ip firewall nat set $nat in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
+    /ip firewall mangle set $pbr in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
+    # Compare canonical /32 entries even if RouterOS displays bare addresses.
+    :local old [/ip firewall address-list find where list="XGW-MGMT"]
+    :foreach n in=$wanted do={
+      :local exists false
+      :foreach id in=$old do={
+        :local val [:tostr [/ip firewall address-list get $id address]]
+        :if ([:typeof [:find $val "/"]] != "num") do={ :set val ($val . "/32") }
+        :if ($val = $n) do={ :set exists true }
+      }
+      :if (!$exists) do={ /ip firewall address-list add list=XGW-MGMT address=$n comment="XGW-PANEL admin" }
+    }
+    :foreach id in=$old do={
+      :local val [:tostr [/ip firewall address-list get $id address]]
+      :if ([:typeof [:find $val "/"]] != "num") do={ :set val ($val . "/32") }
+      :local keep false
+      :foreach n in=$wanted do={ :if ($n = $val) do={ :set keep true } }
+      :if (!$keep) do={ /ip firewall address-list remove $id }
+    }
+    /container envs set $env value="__NETWORKS__"
+    :put "XGW-ACCESS-OK; start container, verify access and Xray before enabling gate"
+  } do={ :put ("XGW-ACCESS-ERROR|" . $accessError) }
+}
+""".replace("__NETWORKS__",",".join(networks))
+
 def management_settings(env):
     bind=str(ipaddress.IPv4Address(env.get("XGW_WEB_BIND","")))
     port=int(env.get("XGW_WEB_PORT","8443"))
@@ -1341,8 +1448,8 @@ def main():
     try:
         ensure_state()
         if a.command=="password":
-            password=getpass.getpass("New XGW password (12-256 characters): ")
-            if not 12<=len(password)<=256 or password!=getpass.getpass("Repeat password: "):
+            password=getpass.getpass("New XGW password (8-256 characters): ")
+            if not 8<=len(password)<=256 or password!=getpass.getpass("Repeat password: "):
                 print("Password not changed.");return 1
             atomic(STATE/"auth.json",password_record(password))
             (STATE/"install-password.txt").unlink(missing_ok=True)

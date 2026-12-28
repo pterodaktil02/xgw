@@ -43,6 +43,52 @@ function textDialog(title,content){
   d.append(t,el('div',{class:'actions right'},copy,btn('Закрыть',()=>d.close())));
   d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();
 }
+function passwordDialog(){
+  const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},'Смена пароля')));
+  const current=valueInput('current-password','',{type:'password',name:'current-password',autocomplete:'current-password',required:''});
+  const next=valueInput('new-password','',{type:'password',name:'new-password',autocomplete:'new-password',minlength:8,maxlength:256,required:''});
+  const repeat=valueInput('repeat-password','',{type:'password',name:'repeat-password',autocomplete:'new-password',minlength:8,maxlength:256,required:''});
+  const status=el('p',{class:'subtle',role:'status'}),save=el('button',{class:'primary',type:'submit'},'Сохранить пароль');
+  const close=btn('Закрыть',()=>d.close());
+  const form=el('form',{method:'post',class:'form-grid'},el('input',{type:'text',name:'username',autocomplete:'username',value:'admin',hidden:''}),field('Текущий пароль',current),field('Новый пароль (от 8 символов)',next),field('Повторите новый пароль',repeat),el('div',{class:'actions right wide'},close,save));
+  let pending=false;
+  form.addEventListener('submit',async e=>{
+    e.preventDefault();if(pending)return;
+    if(next.value.length<8||next.value.length>256||next.value!==repeat.value){status.textContent='Пароли должны совпадать и содержать от 8 до 256 символов.';return;}
+    pending=true;save.disabled=close.disabled=true;
+    try{
+      const r=await api('/api/password',{current:current.value,new:next.value});
+      csrf=r.csrf;current.value=next.value=repeat.value='';
+      status.textContent='Пароль изменён. Остальные сеансы завершены.';
+    }catch(error){status.textContent=error.message}
+    finally{pending=false;save.disabled=close.disabled=false;}
+  });
+  d.addEventListener('cancel',e=>{if(pending)e.preventDefault()});
+  d.addEventListener('close',()=>{current.value=next.value=repeat.value='';d.remove()},{once:true});
+  d.append(form,status);document.body.append(d);d.showModal();
+}
+async function accessDialog(){
+  try{
+    const a=await api('/api/access');
+    const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},'Управление доступом')));
+    const nets=textArea('management-networks',a.networks.join('\n'),5);
+    const command=textArea('management-command','',12);command.readOnly=true;
+    const status=el('p',{class:'subtle',role:'status'});
+    const copy=btn('Копировать команду',async()=>{try{await navigator.clipboard.writeText(command.value)}catch{command.focus();command.select()}},'secondary',true);
+    nets.addEventListener('input',()=>{command.value='';copy.disabled=true});
+    const prepare=btn('Подготовить команду MikroTik',async()=>{prepare.disabled=true;command.value='';copy.disabled=true;try{
+      const r=await api('/api/access/plan',{networks:cleanLines(nets.value)});
+      command.value=r.command;copy.disabled=false;status.textContent='Команда подготовлена; настройки ещё не изменены.';
+    }catch(e){status.textContent=e.message}finally{prepare.disabled=false}},'primary');
+    d.append(btn('Сменить пароль',passwordDialog),el('p',{class:'subtle'},'Текущий IP: '+a.client),
+      field('Разрешённые приватные IPv4 CIDR (один на строку)',nets),
+      el('p',{class:'subtle'},'Доступ по IP источника с внутренних сетей, включая WireGuard. WAN запрещён.'),
+      prepare,field('Команда Terminal MikroTik',command),copy,
+      el('p',{class:'subtle'},'Сначала штатно отключите перенаправление XGW и остановите контейнер. Выполните команду в Terminal, затем запустите контейнер. Проверьте доступ и Xray, только затем включите перенаправление.'),
+      status,el('div',{class:'actions right'},btn('Закрыть',()=>d.close())));
+    d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();
+  }catch(e){message(e.message,'error')}
+}
 function routerReport(){
   const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},'Состояние RouterOS')));
   let command=textArea('router-command',state.router_commands.status,9);command.readOnly=true;
@@ -221,7 +267,14 @@ function bootstrapWizard(){
       el('div',{class:'notice'},active?'Xray работает, RouterOS подтверждён, обслуживание LAN включено.':'Xray работает, RouterOS подтверждён. Обслуживание LAN намеренно выключено.'),
       el('div',{class:'facts'},fact('Xray','Готов'),fact('Активные узлы',(state.active.nodes||[]).length),fact('RouterOS',state.confirmed),fact('Режим LAN',modes[state.confirmed_service?.mode]),fact('Gate',active?'Включён':'Отключён'),fact('Клиенты по отчёту',state.router_status?.clients?.join(', ')||'Нет отмеченных соединений')),
       state.router_status?.truncated||state.router_status?.skipped_clients?el('div',{class:'notice warn'},'Снимок клиентов неполный: '+(state.router_status.skipped_clients||0)+' записей пропущено.' ):el('div',{}),
-      el('div',{class:'actions right'},btn('Готово',()=>{d.close();tab='overview';render()},'primary')));
+      el('div',{class:'notice'},el('h3',{},'Следующие шаги'),
+        el('p',{},'В разделе «Маршрутизация» настройте правила, выход по умолчанию и при необходимости профили устройств. Примените правила Xray.'),
+        el('p',{},'В разделе «Серверы и подписки» проверьте список узлов. При необходимости исключите лишние и нерабочие узлы через «Фильтры и выбор», затем примените пул узлов.'),
+        el('p',{},'После применения изменений повторно проверьте доступ к нужным ресурсам.')),
+      el('div',{class:'actions right'},
+        btn('Готово',()=>{d.close();tab='overview';render()}),
+        btn('Проверить подписки',()=>{d.close();tab='servers';render()}),
+        btn('Настроить маршрутизацию',()=>{d.close();tab='routing';render()},'primary')));
   }
   function resume(){
     if(tx()){
@@ -595,6 +648,7 @@ function switchTab(k){if(tab==='servers'&&k!=='servers'){/* Settings are explici
 $('nav').addEventListener('click',e=>{let b=e.target.closest('button[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('reload').addEventListener('click',()=>operation(()=>Promise.resolve(),'Статус обновлён'));
 $('build-top').addEventListener('click',build);
+$('access').addEventListener('click',accessDialog);
 $('logout').addEventListener('click',async()=>{try{await api('/api/logout',{})}catch{}draft=null;dirty=false;login()});
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/login',{password:$('password').value});$('password').value='';csrf=r.csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch(e){$('password').value='';login(e.message)}});
 (async()=>{try{csrf=(await api('/api/session')).csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch{login()}})();

@@ -1,46 +1,158 @@
-# XGW 0.8.1 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
-# Edit the deployment settings below. Copy this script and the matching TAR to USB.
+# XGW 0.8.2 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
+# Automatic discovery; place install.rsc and matching TAR in the same folder.
 {
-  :local xgwUSB "usb1-fs"
-  :local xgwLAN "bridge"
-  :local xgwRouterIP "192.168.88.1"
+  # Empty settings enable automatic discovery.
+  # Manual overrides are available for custom configurations.
+  :local xgwUSB ""
+  :local xgwLAN ""
+  :local xgwRouterIP ""
   :local xgwAllow ""
-  # xgwAllow: e.g. "192.168.88.26/32,192.168.88.64/26" - explicit trusted IPv4 only.
-  :local xgwWAN "WAN"
-  :local xgwPort 9443
-  :local xgwBase ($xgwUSB . "/xgw-pilot")
+  :local xgwWAN ""
+  :local xgwPort 0
+  :local xgwCheckOnly false
   :local xgwTar ""
-  :local xgwSuffix "/xgw-pilot-0.8.1-arm64.tar"
-  :local xgwRoot ($xgwBase . "/root-v081")
+  :local xgwSuffix "/xgw-pilot-0.8.2-arm64.tar"
+
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
-    :if ([/system device-mode get container] != true) do={ :error "Enable container device-mode with physical confirmation first" }
-    :if ([:len $xgwAllow] = 0) do={ :error "Edit xgwAllow before installing" }
-    :if (!($xgwLAN~"^[A-Za-z0-9][A-Za-z0-9_.-]*\$")) do={ :error "Invalid LAN interface name" }
-    :local xgwIP [:toip $xgwRouterIP]
-    :if ([:typeof $xgwIP] != "ip") do={ :error "Invalid router IPv4" }
-    :local xgwLocal false
-    :foreach a in=[/ip address find where interface=$xgwLAN and disabled=no] do={
-      :local n [:tostr [/ip address get $a address]]
-      :if ([:pick $n 0 [:find $n "/"]] = $xgwRouterIP) do={ :set xgwLocal true }
-    }
-    :if (!$xgwLocal) do={ :error "Router IP must belong to selected LAN" }
-    :if (([:len [/interface list find where name=$xgwWAN]] != 1) || ([:len [/interface list member find where list=$xgwWAN and interface=$xgwLAN]] > 0)) do={ :error "Check WAN interface list" }
-    :if ([:len [/ip firewall filter find where action=fasttrack-connection and disabled=no]] > 0) do={ :error "Disable FastTrack or exclude XGW flows before installation" }
-    :if ([:len [/ip service find where port=$xgwPort and disabled=no]] > 0) do={ :error "Panel port is already in use" }
+    :if ([/system device-mode get container] != true) do={ :error "Container device-mode required" }
+
+    # Discover matching release on a mounted ext4 disk.
     :local xgwMatches 0
-    :foreach f in=[/file find] do={
-      :local n [:tostr [/file get $f name]]
-      :if ([:pick $n 0 ([:len $xgwUSB] + 1)] = ($xgwUSB . "/")) do={
-        :if ([:len $n] >= [:len $xgwSuffix]) do={
-          :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
-            :set xgwTar $n
-            :set xgwMatches ($xgwMatches + 1)
+    :local xgwDisk ""
+    :foreach d in=[/disk find where fs=ext4 and mount-read-only=no] do={
+      :local mountName [:tostr [/disk get $d mount-point]]
+      :if (([:len $mountName] > 0) && (($xgwUSB = "") || ($xgwUSB = $mountName))) do={
+        :if ([:len [/file find where name=$mountName and type="disk"]] = 1) do={
+          :foreach f in=[/file find] do={
+            :local n [:tostr [/file get $f name]]
+            :if ([:pick $n 0 ([:len $mountName] + 1)] = ($mountName . "/")) do={
+              :if ([:len $n] >= [:len $xgwSuffix]) do={
+                :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
+                  :local folder [:pick $n 0 ([:len $n] - [:len $xgwSuffix])]
+                  :local installer ($folder . "/install.rsc")
+                  :if ([:len [/file find where name=$installer]] = 1) do={
+                    :set xgwTar $n
+                    :set xgwDisk $mountName
+                    :set xgwMatches ($xgwMatches + 1)
+                    :put ("XGW-TAR-CANDIDATE|" . $n)
+                  }
+                }
+              }
+            }
           }
         }
       }
     }
-    :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR on selected USB" }
+
+    :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR beside install.rsc on mounted ext4 storage" }
+    :set xgwUSB $xgwDisk
+    :local xgwBase ($xgwUSB . "/xgw-pilot")
+    :local xgwRoot ($xgwBase . "/root-v082")
+
+    # Discover WAN role from existing interface lists.
+    :if ($xgwWAN = "") do={ :set xgwWAN "WAN" }
+    :local wanList [/interface list find where name=$xgwWAN]
+    :if ([:len $wanList] != 1) do={ :error "WAN list not found; set xgwWAN manually" }
+    :if (([:len [:tostr [/interface list get $wanList include]]] > 0) || ([:len [:tostr [/interface list get $wanList exclude]]] > 0)) do={ :error "WAN must be a flat interface list" }
+    :if ([:len [/interface list member find where list=$xgwWAN]] = 0) do={ :error "WAN list is empty" }
+
+    # Use LAN role rather than bridge name.
+    :if ($xgwLAN = "") do={
+      :local lanList [/interface list find where name="LAN"]
+      :if ([:len $lanList] != 1) do={ :error "LAN list not found; set xgwLAN manually" }
+      :if (([:len [:tostr [/interface list get $lanList include]]] > 0) || ([:len [:tostr [/interface list get $lanList exclude]]] > 0)) do={ :error "Complex LAN list; set xgwLAN manually" }
+    }
+
+    :local candidateCount 0
+    :local selectedLAN ""
+    :local selectedIP ""
+    :local selectedNetwork ""
+
+    :foreach a in=[/ip address find where disabled=no and invalid=no and dynamic=no] do={
+      :local iface [:tostr [/ip address get $a interface]]
+      :local eligible false
+
+      :if ($xgwLAN = "") do={
+        :if ([:len [/interface list member find where list="LAN" and interface=$iface]] > 0) do={ :set eligible true }
+      } else={
+        :if ($iface = $xgwLAN) do={ :set eligible true }
+      }
+
+      :if ([:len [/interface list member find where list=$xgwWAN and interface=$iface]] > 0) do={ :set eligible false }
+
+      :if ($eligible = true) do={
+        :local addr [:tostr [/ip address get $a address]]
+        :local slash [:find $addr "/"]
+        :local ipText [:pick $addr 0 $slash]
+        :local ip [:toip $ipText]
+        :local bits [:pick $addr ($slash + 1) [:len $addr]]
+
+        :if (($ip in 10.0.0.0/8) || ($ip in 172.16.0.0/12) || ($ip in 192.168.0.0/16)) do={
+          :if (($xgwRouterIP = "") || ($xgwRouterIP = $ipText)) do={
+            :set selectedLAN $iface
+            :set selectedIP $ipText
+            :set selectedNetwork ([:tostr [/ip address get $a network]] . "/" . $bits)
+            :set candidateCount ($candidateCount + 1)
+            :put ("XGW-LAN-CANDIDATE|" . $iface . "|" . $addr)
+          }
+        }
+      }
+    }
+
+    :if ($candidateCount != 1) do={ :error "Ambiguous or missing LAN IPv4; set xgwLAN and xgwRouterIP manually" }
+    :set xgwLAN $selectedLAN
+    :set xgwRouterIP $selectedIP
+
+    :if ($xgwAllow = "") do={ :set xgwAllow $selectedNetwork }
+    :if (!($xgwLAN~"^[A-Za-z0-9][A-Za-z0-9_.-]*\$")) do={ :error "Invalid LAN interface name" }
+
+    # Select HTTPS port, excluding enabled IP services
+    # and explicitly occupied TCP destination-NAT ports.
+    :local portFirst 9443
+    :local portLast 9453
+
+    :if ($xgwPort != 0) do={
+      :set portFirst $xgwPort
+      :set portLast $xgwPort
+    }
+
+    :if (($portFirst < 1) || ($portLast > 65535)) do={ :error "Invalid panel port" }
+
+    :local selectedPort 0
+    :for candidatePort from=$portFirst to=$portLast do={
+      :if ($selectedPort = 0) do={
+        :local used false
+
+        :if ([:len [/ip service find where port=$candidatePort and disabled=no]] > 0) do={ :set used true }
+
+        :foreach r in=[/ip firewall nat find where chain=dstnat and protocol=tcp and disabled=no] do={
+          :local ranges [:toarray [:tostr [/ip firewall nat get $r dst-port]]]
+
+          :foreach range in=$ranges do={
+            :local dash [:find $range "-"]
+            :local lo [:tonum $range]
+            :local hi $lo
+
+            :if ([:typeof $dash] = "num") do={
+              :set lo [:tonum [:pick $range 0 $dash]]
+              :set hi [:tonum [:pick $range ($dash + 1) [:len $range]]]
+            }
+
+            :if (([:typeof $lo] = "num") && ([:typeof $hi] = "num")) do={
+              :if (($candidatePort >= $lo) && ($candidatePort <= $hi)) do={ :set used true }
+            }
+          }
+        }
+
+        :if ($used = false) do={ :set selectedPort $candidatePort }
+      }
+    }
+
+    :if ($selectedPort = 0) do={ :error "No available panel port" }
+    :set xgwPort $selectedPort
+
+    :if ([:len [/ip firewall filter find where action=fasttrack-connection and disabled=no]] > 0) do={ :error "Disable FastTrack or exclude XGW flows before installation" }
     :if ([:len [/file find where name=$xgwBase]] > 0) do={ :error "XGW directory exists; use update.rsc or inspect old installation" }
     :if (([:len [/container find where name~"^xgw-"]] + [:len [/interface find where name="bridge-xgw" or name="veth-xgw"]] + [:len [/container mounts find where list="XGW"]] + [:len [/container envs find where list="XGW"]] + [:len [/routing table find where name="to-xgw"]] + [:len [/ip firewall filter find where comment~"^XGW"]] + [:len [/ip firewall mangle find where comment~"^XGW" or chain="xgw-test"]] + [:len [/ip firewall nat find where comment~"^XGW"]] + [:len [/ip firewall address-list find where list="XGW-MGMT"]] + [:len [/system scheduler find where name~"^XGW"]] + [:len [/system script find where name~"^XGW"]]) > 0) do={ :error "Existing or partial XGW installation; inspect first" }
     :foreach a in=[/ip address find] do={
@@ -58,6 +170,20 @@
       :if (([:typeof $ip] != "ip") || ([:typeof $bits] != "num") || ($bits > 32)) do={ :error "Invalid management CIDR" }
       :if (!( (($ip in 10.0.0.0/8) && ($bits >= 8)) || (($ip in 172.16.0.0/12) && ($bits >= 12)) || (($ip in 192.168.0.0/16) && ($bits >= 16)) )) do={ :error "Management CIDRs must be private" }
     }
+    :put ("XGW: LAN = " . $xgwLAN)
+    :put ("XGW: Router IP = " . $xgwRouterIP)
+    :put ("XGW: Management = " . $xgwAllow)
+    :put ("XGW-USB|" . $xgwUSB)
+    :put ("XGW-TAR|" . $xgwTar)
+    :put ("XGW-LAN|" . $xgwLAN)
+    :put ("XGW-IP|" . $xgwRouterIP)
+    :put ("XGW-ALLOW|" . $xgwAllow)
+    :put ("XGW-WAN|" . $xgwWAN)
+    :put ("XGW-PORT|" . $xgwPort)
+    :put "XGW-PREFLIGHT-OK"
+
+    :if ($xgwCheckOnly = true) do={ :return true }
+
     :put "XGW: preflight passed; installing isolated container network"
     /file add name=$xgwBase type=directory
     /file add name=($xgwBase . "/config") type=directory
@@ -73,20 +199,22 @@
     /interface veth add name=veth-xgw address=172.31.255.2/30 gateway=172.31.255.1
     /interface bridge port add bridge=bridge-xgw interface=veth-xgw
     :foreach net in=$xgwNets do={ /ip firewall address-list add list=XGW-MGMT address=$net comment="XGW-PANEL admin" }
+    :local xgwNotWAN ("!" . $xgwWAN)
     :local oldF [/ip firewall filter find]
     :local oldM [/ip firewall mangle find]
     :local oldN [/ip firewall nat find]
     /ip firewall filter add chain=input action=drop in-interface=bridge-xgw comment="XGW-PILOT input drop"
+    /ip firewall filter add chain=forward action=drop in-interface-list=$xgwWAN out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop"
     /ip firewall filter add chain=forward action=accept connection-state=new,established,related src-address=172.31.255.2 in-interface=bridge-xgw out-interface-list=$xgwWAN comment="XGW-PILOT WAN allow"
     /ip firewall filter add chain=forward action=accept connection-state=established,related dst-address=172.31.255.2 in-interface-list=$xgwWAN out-interface=bridge-xgw comment="XGW-PILOT WAN return"
-    /ip firewall filter add chain=forward action=accept connection-state=established,related connection-nat-state=dstnat protocol=tcp src-port=8443 src-address=172.31.255.2 dst-address-list=XGW-MGMT in-interface=bridge-xgw out-interface=$xgwLAN comment="XGW-PANEL management return"
+    /ip firewall filter add chain=forward action=accept connection-state=established,related connection-nat-state=dstnat protocol=tcp src-port=8443 src-address=172.31.255.2 dst-address-list=XGW-MGMT in-interface=bridge-xgw out-interface-list=$xgwNotWAN comment="XGW-PANEL management return"
     /ip firewall filter add chain=forward action=drop in-interface=bridge-xgw comment="XGW-PILOT forward drop"
-    /ip firewall filter add chain=forward action=accept connection-state=new,established,related connection-nat-state=dstnat protocol=tcp dst-port=8443 dst-address=172.31.255.2 src-address-list=XGW-MGMT in-interface=$xgwLAN out-interface=bridge-xgw comment="XGW-PANEL management inbound"
+    /ip firewall filter add chain=forward action=accept connection-state=new,established,related connection-nat-state=dstnat protocol=tcp dst-port=8443 dst-address=172.31.255.2 src-address-list=XGW-MGMT in-interface-list=$xgwNotWAN out-interface=bridge-xgw comment="XGW-PANEL management inbound"
     /ip firewall filter add chain=forward action=drop out-interface=bridge-xgw comment="XGW-PILOT inbound drop"
     /ip firewall mangle add chain=prerouting action=accept in-interface=bridge-xgw comment="XGW-PILOT bypass PBR"
     /ip firewall mangle add chain=prerouting action=accept in-interface=$xgwLAN dst-address=172.31.255.2 comment="XGW-PILOT panel bypass PBR"
-    /ip firewall mangle add chain=prerouting action=accept in-interface=$xgwLAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort comment="XGW-PANEL management PBR bypass"
-    /ip firewall nat add chain=dstnat action=dst-nat in-interface=$xgwLAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort to-addresses=172.31.255.2 to-ports=8443 comment="XGW-PANEL LAN HTTPS"
+    /ip firewall mangle add chain=prerouting action=accept in-interface-list=$xgwNotWAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort comment="XGW-PANEL management PBR bypass"
+    /ip firewall nat add chain=dstnat action=dst-nat in-interface-list=$xgwNotWAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort to-addresses=172.31.255.2 to-ports=8443 comment="XGW-PANEL LAN HTTPS"
     /ip firewall nat add chain=srcnat action=masquerade src-address=172.31.255.2 out-interface-list=$xgwWAN comment="XGW-PILOT WAN NAT"
     :if ([:len $oldF] > 0) do={ :foreach r in=[/ip firewall filter find where comment~"^XGW"] do={ /ip firewall filter move $r [:pick $oldF 0] } }
     :if ([:len $oldM] > 0) do={ :foreach r in=[/ip firewall mangle find where comment~"^XGW"] do={ /ip firewall mangle move $r [:pick $oldM 0] } }

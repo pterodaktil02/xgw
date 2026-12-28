@@ -62,6 +62,12 @@ const report=n=>'XGW-STATUS|true\nXGW-END\nXGW-WIZARD|'+release+'|'+n+'|OK\nXGW-
   find(e=>e.tag==='input'&&e.type==='checkbox').checked=true;
   await click('Проверить и завершить');
   assert(modal.textContent.includes('Настройка завершена'));
+  assert(modal.textContent.includes('Следующие шаги'));
+  assert(modal.textContent.includes('Фильтры и выбор'));
+  assert(find(e=>e.tag==='button'&&e.textContent==='Проверить подписки'));
+  await click('Настроить маршрутизацию');
+  assert.equal(c.tab,'routing');
+  assert.equal(modal.open,false);
   assert.equal(server.confirmed,'gen');
   assert(modal.textContent.includes('намеренно выключено'));
   console.log('Wizard UI: 9-step flow and report guards OK');

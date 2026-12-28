@@ -33,7 +33,7 @@ def download_subscription(url):
     url = https_url(url)
     try:
         opener = build_opener(HTTPSHandler(), HTTPSRedirectOnly())
-        req = Request(url, headers={"User-Agent":"XGW-pilot/0.8.1",
+        req = Request(url, headers={"User-Agent":"XGW-pilot/0.8.2",
                                    "Accept":"text/plain, application/octet-stream, */*;q=0.1",
                                    "Accept-Encoding":"identity"})
         with opener.open(req, timeout=20) as res:
