@@ -30,7 +30,7 @@ HERE = Path(__file__).resolve().parent
 BASE = Path("/usr/local/share/xgw") if HERE == Path("/usr/local/bin") else HERE
 sys.path.insert(0,str(BASE))
 from policy_model import LOCAL_DEFAULTS, editable_policy, ordered_rules, PolicyError
-from router_policy import validate_plan, digest, prepare_rsc, status_rsc, devices_rsc, router_settings, render_target, configured_plan, make_plan, scripts, bootstrap_check_rsc, bootstrap_rsc, wizard_action_rsc, enabled_plan
+from router_policy import validate_plan, digest, prepare_rsc, status_rsc, gate_status_rsc, devices_rsc, router_settings, render_target, configured_plan, make_plan, scripts, bootstrap_check_rsc, bootstrap_rsc, wizard_action_rsc, enabled_plan
 from subscriptions import MAX_BYTES, MAX_SOURCES, KNOWN_SCHEMES, SUPPORTED_SCHEMES, https_url, SubscriptionError, download_subscription, subscription_nodes
 GEN = runpy.run_path(str(BASE/"make-config.py"))
 G = runpy.run_path(str(Path("/usr/local/bin/xgw-geo") if HERE == Path("/usr/local/bin") else BASE/"geo-manager.py"))
@@ -1123,7 +1123,7 @@ class Store:
                 source={5:"router-disable.rsc",6:"router-policy.rsc",8:"router-enable.rsc" if enabled else None,9:None}[step]
                 if step==6 and not item["router_changes"]:source=None
                 action=(self.releases/name/source).read_text(encoding="utf-8") if source else None
-                status=render_target(status_rsc(),self.router)
+                status=render_target(gate_status_rsc(),self.router)
                 return wizard_action_rsc(action,status,name,step,not enabled if step>=8 else True).encode()
         if not RELEASE.fullmatch(name) or filename not in FILES: raise Fault(404,"Файл не найден")
         with self.lock:

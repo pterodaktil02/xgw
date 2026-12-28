@@ -1,4 +1,4 @@
-# XGW 0.8.0 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
+# XGW 0.8.1 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
 # Edit the deployment settings below. Copy this script and the matching TAR to USB.
 {
   :local xgwUSB "usb1-fs"
@@ -9,13 +9,14 @@
   :local xgwWAN "WAN"
   :local xgwPort 9443
   :local xgwBase ($xgwUSB . "/xgw-pilot")
-  :local xgwTar ($xgwUSB . "/xgw-pilot-0.8.0-arm64.tar")
-  :local xgwRoot ($xgwBase . "/root-v080")
+  :local xgwTar ""
+  :local xgwSuffix "/xgw-pilot-0.8.1-arm64.tar"
+  :local xgwRoot ($xgwBase . "/root-v081")
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
     :if ([/system device-mode get container] != true) do={ :error "Enable container device-mode with physical confirmation first" }
     :if ([:len $xgwAllow] = 0) do={ :error "Edit xgwAllow before installing" }
-    :if (!($xgwLAN~"^[A-Za-z0-9][A-Za-z0-9_.-]*$")) do={ :error "Invalid LAN interface name" }
+    :if (!($xgwLAN~"^[A-Za-z0-9][A-Za-z0-9_.-]*\$")) do={ :error "Invalid LAN interface name" }
     :local xgwIP [:toip $xgwRouterIP]
     :if ([:typeof $xgwIP] != "ip") do={ :error "Invalid router IPv4" }
     :local xgwLocal false
@@ -27,7 +28,19 @@
     :if (([:len [/interface list find where name=$xgwWAN]] != 1) || ([:len [/interface list member find where list=$xgwWAN and interface=$xgwLAN]] > 0)) do={ :error "Check WAN interface list" }
     :if ([:len [/ip firewall filter find where action=fasttrack-connection and disabled=no]] > 0) do={ :error "Disable FastTrack or exclude XGW flows before installation" }
     :if ([:len [/ip service find where port=$xgwPort and disabled=no]] > 0) do={ :error "Panel port is already in use" }
-    :if ([:len [/file find where name=$xgwTar]] != 1) do={ :error "Matching ARM64 TAR missing" }
+    :local xgwMatches 0
+    :foreach f in=[/file find] do={
+      :local n [:tostr [/file get $f name]]
+      :if ([:pick $n 0 ([:len $xgwUSB] + 1)] = ($xgwUSB . "/")) do={
+        :if ([:len $n] >= [:len $xgwSuffix]) do={
+          :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
+            :set xgwTar $n
+            :set xgwMatches ($xgwMatches + 1)
+          }
+        }
+      }
+    }
+    :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR on selected USB" }
     :if ([:len [/file find where name=$xgwBase]] > 0) do={ :error "XGW directory exists; use update.rsc or inspect old installation" }
     :if (([:len [/container find where name~"^xgw-"]] + [:len [/interface find where name="bridge-xgw" or name="veth-xgw"]] + [:len [/container mounts find where list="XGW"]] + [:len [/container envs find where list="XGW"]] + [:len [/routing table find where name="to-xgw"]] + [:len [/ip firewall filter find where comment~"^XGW"]] + [:len [/ip firewall mangle find where comment~"^XGW" or chain="xgw-test"]] + [:len [/ip firewall nat find where comment~"^XGW"]] + [:len [/ip firewall address-list find where list="XGW-MGMT"]] + [:len [/system scheduler find where name~"^XGW"]] + [:len [/system script find where name~"^XGW"]]) > 0) do={ :error "Existing or partial XGW installation; inspect first" }
     :foreach a in=[/ip address find] do={

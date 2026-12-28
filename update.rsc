@@ -4,10 +4,11 @@
   :local xgwUSB "usb1-fs"
   :local xgwSource "registry"
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.8.0"
+  :local xgwVersion "0.8.1"
   # xgwRepository = lower-case GitHub owner/repository. "usb" is the offline fallback.
   :local xgwBase ($xgwUSB . "/xgw-pilot")
-  :local xgwTar ($xgwUSB . "/xgw-pilot-" . $xgwVersion . "-arm64.tar")
+  :local xgwTar ""
+  :local xgwSuffix ("/xgw-pilot-" . $xgwVersion . "-arm64.tar")
   :local xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
   :local xgwNext ("xgw-pilot-next-v" . $xgwVersion)
   :local xgwPrev ("xgw-pilot-prev-v" . $xgwVersion)
@@ -17,12 +18,24 @@
   :local oldBoot false
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
-    :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+$")) do={ :error "Set an explicit release version" }
+    :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Set an explicit release version" }
     :if ($xgwSource = "registry") do={
-      :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$")) do={ :error "Set GitHub owner/repository" }
+      :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Set GitHub owner/repository" }
     } else={
       :if ($xgwSource != "usb") do={ :error "Use registry or usb" }
-      :if ([:len [/file find where name=$xgwTar]] != 1) do={ :error "Matching ARM64 TAR missing" }
+      :local xgwMatches 0
+      :foreach f in=[/file find] do={
+        :local n [:tostr [/file get $f name]]
+        :if ([:pick $n 0 ([:len $xgwUSB] + 1)] = ($xgwUSB . "/")) do={
+          :if ([:len $n] >= [:len $xgwSuffix]) do={
+            :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
+              :set xgwTar $n
+              :set xgwMatches ($xgwMatches + 1)
+            }
+          }
+        }
+      }
+      :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR on selected USB" }
     }
     :set old [/container find where name="xgw-pilot"]
     :if ([:len $old] != 1) do={ :error "Expected a single xgw-pilot container" }
@@ -54,7 +67,22 @@
     :if (($tag != $xgwVersion) && ([:pick $tag ([:len $tag] - [:len $xgwVersion] - 1) [:len $tag]] != (":" . $xgwVersion))) do={ :error "Unexpected image tag; old container untouched" }
     :put "XGW: disabling diversion and switching containers"
     :if ([:len $gate] = 1) do={ /ip firewall mangle disable $gate }
-    :foreach flow in=[/ip firewall connection find where connection-mark="xgw-test"] do={ :do { /ip firewall connection remove $flow } on-error={} }
+    :local xgwClean false
+    :local xgwPending [:toarray ""]
+    :for xgwTry from=1 to=3 do={
+      :if (!$xgwClean) do={
+        :onerror xgwCleanError in={
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :foreach xgwID in=$xgwPending do={
+            :do { /ip firewall connection remove $xgwID } on-error={}
+          }
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :if ([:len $xgwPending] = 0) do={ :set xgwClean true }
+        } do={}
+        :if (!$xgwClean) do={ :delay 200ms }
+      }
+    }
+    :if (!$xgwClean) do={ :error "XGW: conntrack cleanup incomplete; old container untouched, gate disabled" }
     :set swap true
     /container set $old start-on-boot=no
     /container stop $old

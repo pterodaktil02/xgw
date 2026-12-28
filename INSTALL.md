@@ -1,6 +1,6 @@
 # Установка и обновление XGW
 
-Версия 0.8.0 — предварительная. Подготовлена для ARM64, RouterOS 7.25+;
+Версия 0.8.1 — предварительная. Подготовлена для ARM64, RouterOS 7.25+;
 RSC необходимо испытать на чистом стенде. Существующую сеть RouterOS
 (основной LAN, WAN и DHCP) устанавливать заново не нужно.
 
@@ -12,7 +12,7 @@ RSC необходимо испытать на чистом стенде. Сущ
 Сделайте экспорт и backup роутера. Проверяйте, что WAN list не включает LAN;
 существующие raw/NAT/PBR могут требовать дополнительной проверки на конкретном стенде.
 
-1. Скачайте готовый комплект из [GitHub Releases](https://github.com/pterodaktil02/xgw/releases): образ ARM64 (`xgw-pilot-0.8.0-arm64.tar` для версии 0.8.0), его SHA256, `install.rsc` и `update.rsc`. Все файлы должны относиться к одному выпуску. Проверьте контрольную сумму образа. Самостоятельная сборка не требуется.
+1. Скачайте готовый комплект из [GitHub Releases](https://github.com/pterodaktil02/xgw/releases): образ ARM64 (`xgw-pilot-0.8.1-arm64.tar` для версии 0.8.1), его SHA256, `install.rsc` и `update.rsc`. Все файлы должны относиться к одному выпуску. Проверьте контрольную сумму образа. Самостоятельная сборка не требуется.
 2. Скопируйте TAR, `install.rsc` и `update.rsc` в корень USB-накопителя и подключите его к маршрутизатору.
 3. В начале install.rsc задайте имя USB, основной LAN, LAN IP роутера,
    WAN list и **явный список разрешённых приватных CIDR** (например,
@@ -21,8 +21,8 @@ RSC необходимо испытать на чистом стенде. Сущ
 4. В Terminal:
 
    ```routeros
-   /import file-name=usb1-fs/install.rsc verbose=yes dry-run=yes
-   /import file-name=usb1-fs/install.rsc
+   /import file-name=usb1-fs/xgw-0.8.1-arm64-install/install.rsc verbose=yes dry-run
+   /import file-name=usb1-fs/xgw-0.8.1-arm64-install/install.rsc
    ```
 
 5. Дождитесь XGW-INSTALL-OK, URL и случайного начального пароля в Terminal.
@@ -59,8 +59,8 @@ TAR на USB. Сервис глобальной настройки registry ск
 Запуск:
 
 ```routeros
-/import file-name=usb1-fs/update.rsc verbose=yes dry-run=yes
-/import file-name=usb1-fs/update.rsc
+/import file-name=usb1-fs/xgw-0.8.1-arm64-install/update.rsc verbose=yes dry-run
+/import file-name=usb1-fs/xgw-0.8.1-arm64-install/update.rsc
 ```
 
 Обновление распаковывает новый контейнер рядом со старым, отключает только
@@ -89,7 +89,7 @@ bash build.sh && bash test-image.sh
 
 ### Публикация релиза в GitHub
 
-При push в ветку и при pull request автоматически запускаются тесты. Тег вида `v0.8.0`
+При push в ветку и при pull request автоматически запускаются тесты. Тег вида `v0.8.1`
 (совпадающий с версией build.sh) запускает сборку ARM64 и smoke-тест
 реального ядра в QEMU. Только после успешной проверки публикуются
 пакет GHCR с конкретным номером версии и GitHub Release с TAR,

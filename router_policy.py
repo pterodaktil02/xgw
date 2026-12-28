@@ -162,9 +162,22 @@ def preamble():
 def prepare_rsc():
     return '\n'.join(preamble()+[
         '  /ip firewall mangle disable $xgwGate',
-        '  :foreach xgwFlow in=[/ip firewall connection find where connection-mark="xgw-test"] do={',
-        '    :do { /ip firewall connection remove $xgwFlow } on-error={}',
+        '  :local xgwClean false',
+        '  :local xgwPending [:toarray ""]',
+        '  :for xgwTry from=1 to=3 do={',
+        '    :if (!$xgwClean) do={',
+        '      :onerror xgwCleanError in={',
+        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :foreach xgwID in=$xgwPending do={',
+        '          :do { /ip firewall connection remove $xgwID } on-error={}',
+        '        }',
+        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :if ([:len $xgwPending] = 0) do={ :set xgwClean true }',
+        '      } do={}',
+        '      :if (!$xgwClean) do={ :delay 200ms }',
+        '    }',
         '  }',
+        '  :if (!$xgwClean) do={ :error "XGW: conntrack cleanup incomplete; gate disabled" }',
         '  :log warning "XGW: pilot diversion disabled for policy update"', '}', ''])
 
 
@@ -331,6 +344,12 @@ def enable_rsc(plan):
     lines[-4:-4]=checks
     return '\n'.join(lines)
 
+def gate_status_rsc():
+    return '\n'.join(preamble()+[
+        '  :put ("XGW-STATUS|" . [:tostr [/ip firewall mangle get $xgwGate disabled]])',
+        '  :put "XGW-TRUNCATED"',
+        '  :put "XGW-END"', '}', ''])
+
 def status_rsc():
     # Report unique IPv4 clients, not individual flows or ports. Conntrack
     # entries can disappear between find/get; a bad row must not hide gate status.
@@ -340,7 +359,18 @@ def status_rsc():
         '  :local xgwBad 0',
         '  :local xgwTruncated false',
         '  :local xgwSeen [:toarray ""]',
-        '  :foreach xgwFlow in=[/ip firewall connection find where connection-mark="xgw-test"] do={',
+        '  :local xgwFlows [:toarray ""]',
+        '  :local xgwScanOK false',
+        '  :for xgwAttempt from=1 to=3 do={',
+        '    :if (!$xgwScanOK) do={',
+        '      :onerror xgwScanError in={',
+        '        :set xgwFlows [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :set xgwScanOK true',
+        '      } do={ :delay 200ms }',
+        '    }',
+        '  }',
+        '  :if (!$xgwScanOK) do={ :set xgwTruncated true }',
+        '  :foreach xgwFlow in=$xgwFlows do={',
         '    :if ($xgwCount < 8192) do={',
         '      :do {',
         '        :local xgwRaw [:tostr [/ip firewall connection get $xgwFlow src-address]]',
@@ -517,7 +547,22 @@ def _bootstrap_install_rsc():
         '        :if ([:len $ct] = 1) do={ :do { :set alive [/container get $ct running] } on-error={} }',
         '        :if ($alive = false) do={',
         '          /ip firewall mangle disable $gate',
-        '          :foreach flow in=[/ip firewall connection find where connection-mark="xgw-test"] do={ :do { /ip firewall connection remove $flow } on-error={} }',
+        '          :local xgwClean false',
+        '          :local xgwPending [:toarray ""]',
+        '          :for xgwTry from=1 to=3 do={',
+        '            :if (!$xgwClean) do={',
+        '              :onerror xgwCleanError in={',
+        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '                :foreach xgwID in=$xgwPending do={',
+        '                  :do { /ip firewall connection remove $xgwID } on-error={}',
+        '                }',
+        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '                :if ([:len $xgwPending] = 0) do={ :set xgwClean true }',
+        '              } do={}',
+        '              :if (!$xgwClean) do={ :delay 200ms }',
+        '            }',
+        '          }',
+        '          :if (!$xgwClean) do={ :log warning "XGW: conntrack cleanup incomplete" }',
         '          :log warning "XGW: container unavailable, diversion disabled"',
         '        }',
         '      }',
@@ -559,6 +604,18 @@ def wizard_action_rsc(action, status, release, step, disabled, target=None):
         '      :if ([/ip firewall mangle get $xgwGate disabled] != '+str(disabled).lower()+') do={ :error "XGW: unexpected gate state" }',
         '    }',
         f'    :put "XGW-WIZARD|{release}|{step}|OK"',
-        '  } do={ :put ("XGW-WIZARD-ERROR|" . $xgwError) }',
+        '  } do={']
+    if step == 8 and action and not disabled:
+        lines += [
+            '    :onerror xgwRollbackError in={',
+            '      :local xgwRollbackGate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]',
+            '      :if ([:len $xgwRollbackGate] != 1) do={ :error "Ambiguous gate" }',
+            '      /ip firewall mangle disable $xgwRollbackGate',
+            '      :put "XGW-ROLLBACK|gate disabled"',
+            '    } do={ :put ("XGW-ROLLBACK-ERROR|" . $xgwRollbackError) }',
+        ]
+    lines += [
+        '    :put ("XGW-WIZARD-ERROR|" . $xgwError)',
+        '  }',
         '  :put "XGW-WIZARD-END"', '}', '']
     return '\n'.join(lines)
