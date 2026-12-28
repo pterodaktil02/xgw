@@ -41,6 +41,16 @@ jobs:
             echo "Release already exists; use a new version."
             exit 1
           fi
+      - name: Prepare offline installation bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sha256sum -c "xgw-pilot-$VERSION-arm64.tar.sha256"
+          git archive --format=zip --output="xgw-$VERSION-source.zip" HEAD
+          python3 -m zipfile -c "xgw-$VERSION-arm64-install.zip" \
+            "xgw-pilot-$VERSION-arm64.tar" "xgw-pilot-$VERSION-arm64.tar.sha256" \
+            install.rsc update.rsc INSTALL.md README.md LICENSE "xgw-$VERSION-source.zip"
+          python3 -m zipfile -t "xgw-$VERSION-arm64-install.zip"
       - name: Authenticate to GHCR
         uses: docker/login-action@v3
         with:
@@ -61,4 +71,6 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "XGW $VERSION" --notes "ARM64 pilot; verify RouterOS and LAN manually. See INSTALL.md." \
-            "xgw-pilot-$VERSION-arm64.tar" "xgw-pilot-$VERSION-arm64.tar.sha256" install.rsc update.rsc INSTALL.md
+            "xgw-$VERSION-arm64-install.zip" \
+            "xgw-pilot-$VERSION-arm64.tar" "xgw-pilot-$VERSION-arm64.tar.sha256" \
+            install.rsc update.rsc INSTALL.md LICENSE
