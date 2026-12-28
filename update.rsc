@@ -3,7 +3,7 @@
 {
   :local xgwUSB "usb1-fs"
   :local xgwSource "registry"
-  :local xgwRepository ""
+  :local xgwRepository "pterodaktil02/xgw"
   :local xgwVersion "0.8.0"
   # xgwRepository = lower-case GitHub owner/repository. "usb" is the offline fallback.
   :local xgwBase ($xgwUSB . "/xgw-pilot")
