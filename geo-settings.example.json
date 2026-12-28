@@ -1,0 +1,14 @@
+{
+  "auto_update": true,
+  "interval_seconds": 86400,
+  "geoip": {
+    "url": "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat",
+    "checksum_url": "https://github.com/v2fly/geoip/releases/latest/download/geoip.dat.sha256sum",
+    "test_tag": "private"
+  },
+  "geosite": {
+    "url": "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat",
+    "checksum_url": "https://github.com/v2fly/domain-list-community/releases/latest/download/dlc.dat.sha256sum",
+    "test_tag": "cn"
+  }
+}

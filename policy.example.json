@@ -1,0 +1,15 @@
+{
+  "default": "proxy",
+  "strategy": "leastLoad",
+  "expected": 1,
+  "fallback": "block",
+  "probe_url": "https://www.google.com/generate_204",
+  "probe_interval": "10s",
+  "sampling": 3,
+  "timeout": "4s",
+  "rules": [],
+  "service": {
+    "mode": "off",
+    "clients": []
+  }
+}

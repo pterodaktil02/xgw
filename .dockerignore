@@ -1,0 +1,17 @@
+*
+!Dockerfile
+!entrypoint.sh
+!geo-manager.py
+!geo-settings.example.json
+!web-panel.py
+!web/
+!web/**
+!compile-policy.py
+!make-config.py
+!policy_model.py
+!router_policy.py
+!subscriptions.py
+!policy.example.json
+!policy-profiles.example.json
+
+!router-settings.example.json

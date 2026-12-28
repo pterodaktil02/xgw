@@ -1,0 +1,59 @@
+{
+  "default": "proxy",
+  "strategy": "leastLoad",
+  "expected": 1,
+  "fallback": "block",
+  "probe_url": "https://www.google.com/generate_204",
+  "probe_interval": "10s",
+  "sampling": 3,
+  "timeout": "4s",
+  "rules": [],
+  "profiles": [
+    {
+      "name": "Пример профиля — выборочный прямой выход",
+      "sources": [
+        "192.168.88.10/32"
+      ],
+      "default": "proxy",
+      "rules": [
+        {
+          "ip": [
+            "192.0.2.8/32"
+          ],
+          "out": "direct"
+        },
+        {
+          "ip": [
+            "geoip:ru"
+          ],
+          "out": "direct"
+        }
+      ]
+    },
+    {
+      "name": "Пример выборочного профиля (не активирован на RouterOS)",
+      "sources": [
+        "192.168.88.99/32"
+      ],
+      "default": "direct",
+      "rules": [
+        {
+          "domain": [
+            "domain:youtube.com",
+            "domain:googlevideo.com",
+            "domain:ytimg.com",
+            "domain:claude.ai",
+            "domain:anthropic.com",
+            "domain:telegram.org",
+            "domain:t.me"
+          ],
+          "out": "proxy"
+        }
+      ]
+    }
+  ],
+  "service": {
+    "mode": "off",
+    "clients": []
+  }
+}

@@ -1,0 +1,37 @@
+"""Static deployment checks. RouterOS syntax/runtime is tested on hardware."""
+import json,re,unittest
+from pathlib import Path
+ROOT=Path(__file__).parent.parent
+
+class InstallTests(unittest.TestCase):
+    def test_seed_and_bootstrap_are_fail_closed(self):
+        src=(ROOT/'install.rsc').read_text()
+        match=re.search(r'/file set \[find where name=\$xgwConfig\] contents="(.*)"',src)
+        self.assertIsNotNone(match)
+        seed=json.loads(match[1].replace(r'\"','"'))
+        self.assertEqual(seed['outbounds'],[{'tag':'block','protocol':'blackhole'}])
+        self.assertEqual([(n['tag'],n['port']) for n in seed['inbounds']],[('probe-socks',1080),('lan-tproxy',12345)])
+        self.assertIn(':local xgwAllow ""',src)
+        self.assertNotIn('jump-target=xgw-test',src)
+        self.assertNotIn('new-routing-mark=to-xgw',src)
+        for anchor in ('XGW-PILOT forward drop','XGW-PILOT inbound drop','XGW-PILOT bypass PBR','XGW-PILOT panel bypass PBR'):
+            self.assertIn(anchor,src)
+        self.assertIn('src-address-list=XGW-MGMT dst-address=$xgwRouterIP',src)
+        self.assertIn('/file remove $h',src)
+        self.assertIn('XGW_INSTALL_BOOTSTRAP',src)
+
+    def test_update_downloads_before_stopping_and_never_enables_gate(self):
+        src=(ROOT/'update.rsc').read_text()
+        self.assertIn(':local xgwSource "registry"',src)
+        self.assertIn('remote-image=$image check-certificate=yes',src)
+        self.assertIn('file=$xgwTar',src)
+        self.assertIn('mountlists=$mounts envlists=$envs',src)
+        self.assertLess(src.index('remote-image=$image'),src.index('/ip firewall mangle disable $gate'))
+        self.assertLess(src.index('/ip firewall mangle disable $gate'),src.index('/container stop $old'))
+        self.assertLess(src.index('/container stop $old'),src.index('/container start $next'))
+        self.assertNotIn('/ip firewall mangle enable',src)
+        self.assertNotIn('/container remove',src)
+        self.assertIn('XGW-ROLLBACK-REQUESTED',src)
+        self.assertIn('[:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]]',src)
+
+if __name__=='__main__': unittest.main()

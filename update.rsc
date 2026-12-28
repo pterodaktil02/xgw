@@ -1,0 +1,94 @@
+# XGW updater from GitHub Container Registry (USB TAR fallback). RouterOS 7.25+, ARM64.
+# Set repository and explicit release version. Back up /state and /config first.
+{
+  :local xgwUSB "usb1-fs"
+  :local xgwSource "registry"
+  :local xgwRepository ""
+  :local xgwVersion "0.8.0"
+  # xgwRepository = lower-case GitHub owner/repository. "usb" is the offline fallback.
+  :local xgwBase ($xgwUSB . "/xgw-pilot")
+  :local xgwTar ($xgwUSB . "/xgw-pilot-" . $xgwVersion . "-arm64.tar")
+  :local xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
+  :local xgwNext ("xgw-pilot-next-v" . $xgwVersion)
+  :local xgwPrev ("xgw-pilot-prev-v" . $xgwVersion)
+  :local old ""
+  :local next ""
+  :local swap false
+  :local oldBoot false
+  :onerror xgwError in={
+    :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
+    :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+$")) do={ :error "Set an explicit release version" }
+    :if ($xgwSource = "registry") do={
+      :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$")) do={ :error "Set GitHub owner/repository" }
+    } else={
+      :if ($xgwSource != "usb") do={ :error "Use registry or usb" }
+      :if ([:len [/file find where name=$xgwTar]] != 1) do={ :error "Matching ARM64 TAR missing" }
+    }
+    :set old [/container find where name="xgw-pilot"]
+    :if ([:len $old] != 1) do={ :error "Expected a single xgw-pilot container" }
+    :local oldTag [:tostr [/container get $old tag]]
+    :if (($oldTag = $xgwVersion) || ([:pick $oldTag ([:len $oldTag] - [:len $xgwVersion] - 1) [:len $oldTag]] = (":" . $xgwVersion))) do={ :error "Requested version already installed" }
+    :if ([/container get $old running] != true) do={ :error "Current container must be running" }
+    :if (([:len [/container find where name=$xgwNext or name=$xgwPrev or root-dir=$xgwRoot]] + [:len [/file find where name=$xgwRoot]]) > 0) do={ :error "Upgrade target already exists; inspect first" }
+    :local veth [/container get $old interface]
+    :local mounts [/container get $old mountlists]
+    :local envs [/container get $old envlists]
+    :local dns [/container get $old dns]
+    :set oldBoot [/container get $old start-on-boot]
+    :if (([:len $mounts] = 0) || ([:len $envs] = 0)) do={ :error "Missing existing mount or env lists" }
+    :local gate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]
+    :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
+    :put "XGW: extracting new image, old container remains running"
+    :if ($xgwSource = "registry") do={
+      :local image ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)
+      /container add name=$xgwNext remote-image=$image check-certificate=yes interface=$veth root-dir=$xgwRoot mountlists=$mounts envlists=$envs dns=$dns logging=yes start-on-boot=no restart-policy=no
+    } else={
+      /container add name=$xgwNext file=$xgwTar interface=$veth root-dir=$xgwRoot mountlists=$mounts envlists=$envs dns=$dns logging=yes start-on-boot=no restart-policy=no
+    }
+    :set next [/container find where name=$xgwNext]
+    :if ([:len $next] != 1) do={ :error "New container not created" }
+    :local wait 0
+    :while (($wait < 180) && ([/container get $next stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+    :if ([/container get $next stopped] != true) do={ :error "Extraction timeout; old container untouched" }
+    :local tag [:tostr [/container get $next tag]]
+    :if (($tag != $xgwVersion) && ([:pick $tag ([:len $tag] - [:len $xgwVersion] - 1) [:len $tag]] != (":" . $xgwVersion))) do={ :error "Unexpected image tag; old container untouched" }
+    :put "XGW: disabling diversion and switching containers"
+    :if ([:len $gate] = 1) do={ /ip firewall mangle disable $gate }
+    :foreach flow in=[/ip firewall connection find where connection-mark="xgw-test"] do={ :do { /ip firewall connection remove $flow } on-error={} }
+    :set swap true
+    /container set $old start-on-boot=no
+    /container stop $old
+    :set wait 0
+    :while (($wait < 30) && ([/container get $old stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+    :if ([/container get $old stopped] != true) do={ :error "Old container stop timeout" }
+    /container set $old name=$xgwPrev
+    /container set $next name=xgw-pilot
+    /container start $next
+    :set wait 0
+    :while (($wait < 60) && ([/container get $next running] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+    :if ([/container get $next running] != true) do={ :error "New container start timeout" }
+    :delay 10s
+    :if ([/container get $next running] != true) do={ :error "New container exited" }
+    /container set $next start-on-boot=$oldBoot
+    :put ("XGW: previous container kept as " . $xgwPrev)
+    :put "XGW: open panel and verify Xray. Gate remains disabled until manual confirmation."
+    :put "XGW-UPDATE-STARTED"
+  } do={
+    :put ("XGW-UPDATE-ERROR|" . $xgwError)
+    :if ($swap) do={
+      :onerror rollbackError in={
+        :if ([:len $next] = 1) do={
+          /container set $next start-on-boot=no
+          :if ([/container get $next running] = true) do={ /container stop $next }
+          :local wait 0
+          :while (($wait < 30) && ([/container get $next stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+          :if ([/container get $next stopped] != true) do={ :error "New container not stopped; manual recovery required" }
+          /container set $next name=$xgwNext
+        }
+        /container set $old name=xgw-pilot start-on-boot=$oldBoot
+        :if ([/container get $old stopped] = true) do={ /container start $old }
+        :put "XGW-ROLLBACK-REQUESTED; verify old core, gate is disabled"
+      } do={ :put ("XGW-ROLLBACK-ERROR|" . $rollbackError) }
+    }
+  }
+}

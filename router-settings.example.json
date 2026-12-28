@@ -1,0 +1,5 @@
+{
+  "lan_interface": "office-lan",
+  "container_bridge": "proxy-net",
+  "container_name": "office-xgw"
+}

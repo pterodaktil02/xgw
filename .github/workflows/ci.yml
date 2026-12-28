@@ -1,0 +1,20 @@
+name: XGW tests
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: UI tests
+        run: |
+          node --check web/app.js
+          for test in tests/*.js; do node "$test"; done
+      - name: Shell syntax
+        run: sh -n build.sh && sh -n test-image.sh && sh -n entrypoint.sh

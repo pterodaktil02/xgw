@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XGW · Управление шлюзом</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="login" class="login-layout">
+  <form id="login-form" class="login-card">
+    <div class="brand"><img class="brand-logo" src="/logo.svg" alt="XGW" width="144" height="144"></div>
+    <h1>Управление шлюзом</h1>
+    <p class="muted">Локальная панель Xray</p>
+    <label>Пароль администратора<input id="password" type="password" required autocomplete="current-password"></label>
+    <button class="primary" type="submit">Войти</button>
+    <p id="login-error" role="alert" class="error"></p>
+  </form>
+</div>
+<div id="app" class="layout" hidden>
+  <aside class="sidebar">
+    <div class="brand"><img class="brand-logo" src="/logo-dark.svg" alt="XGW" width="116" height="116"><small>Панель шлюза</small></div>
+    <nav id="nav" aria-label="Разделы">
+      <button data-tab="overview" class="active">Обзор</button>
+      <button data-tab="lan">LAN</button>
+      <button data-tab="servers">Серверы и подписки</button>
+      <button data-tab="routing">Маршрутизация</button>
+      <button data-tab="geo">Geo-базы</button>
+      <button data-tab="releases">Конфигурации</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div id="side-status" class="side-status"></div>
+      <button id="logout" class="quiet">Выйти</button>
+      <small>XGW 0.8.0 · Xray 26.11.9</small>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar"><div><h1 id="page-title">Обзор</h1><p id="page-desc" class="muted"></p></div><div class="actions"><button id="reload" class="secondary">Обновить</button><button id="build-top" class="primary">Применить Xray</button></div></header>
+    <div id="message" role="status" hidden></div>
+    <section id="overview" class="page"></section>
+    <section id="lan" class="page" hidden></section>
+    <section id="servers" class="page" hidden></section>
+    <section id="routing" class="page" hidden></section>
+    <section id="geo" class="page" hidden></section>
+    <section id="releases" class="page" hidden></section>
+  </main>
+</div>
+<dialog id="rule-dialog"><form id="rule-form">
+  <header class="dialog-head"><h2 id="rule-title">Правило маршрутизации</h2><button type="button" class="quiet" id="rule-cancel">Закрыть</button></header>
+  <div class="form-grid">
+    <label>Выход<select id="rule-out"><option value="direct">WAN</option><option value="proxy">Прокси</option><option value="block">Блокировка</option></select></label>
+    <label>Сеть<select id="rule-network"><option value="">Любая</option><option>tcp</option><option>udp</option><option>tcp,udp</option></select></label>
+    <label class="wide">Домены / GeoSite<textarea id="rule-domain" rows="3" placeholder="domain:example.org&#10;geosite:cloudflare"></textarea></label>
+    <label class="wide">IP / CIDR / GeoIP<textarea id="rule-ip" rows="3" placeholder="geoip:ru&#10;203.0.113.0/24"></textarea></label>
+    <label class="wide" id="rule-source-label">Источники IP / CIDR<textarea id="rule-source" rows="2"></textarea></label>
+    <label>Порты<input id="rule-port" placeholder="443,8000-8100"></label>
+    <label>Комментарий<input id="rule-comment" maxlength="200"></label>
+    <label class="check"><input id="rule-enabled" type="checkbox" checked> Правило активно</label>
+  </div>
+  <p class="muted">Разные типы условий — AND, значения одного типа — OR. Одно значение на строку.</p>
+  <div class="actions right"><button type="submit" class="primary">Сохранить в черновик</button></div>
+</form></dialog>
+</body>
+</html>
