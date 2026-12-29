@@ -131,6 +131,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(make_plan(p)['direct_networks'],[])
         self.assertNotIn('geoip:ru',str(list(ordered_rules(p))))
         with self.assertRaises(w.Fault):self.store.save_sources('http://example.test/')
+    def test_protocol_policy_seed_and_existing_policy(self):
+        self.assertEqual(self.store.policy()['rules'][0]['protocol'],['bittorrent'])
+        active=self.config.read_bytes()
+        original={'rules':[], 'default':'proxy'}
+        self.store.save_policy(original)
+        self.assertEqual(self.store.policy(),editable_policy(original))
+        protocol={'protocol':['bittorrent'],'out':'block','enabled':True}
+        self.store.save_policy({**original,'rules':[protocol]})
+        self.assertEqual(self.store.policy()['rules'],[protocol])
+        self.assertEqual(self.config.read_bytes(),active)
+
     def test_local_draft_edit_persists_removal_and_empty(self):
         active=self.config.read_bytes()
         self.assertIn('192.168.0.0/16',self.store.current()['policy']['local_bypass'])

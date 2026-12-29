@@ -68,6 +68,26 @@ class Tests(unittest.TestCase):
         self.assertEqual(c["routing"]["balancers"][0]["strategy"]["settings"]["expected"],2)
         self.assertIn("burstObservatory",c)
 
+    def test_application_protocol_routing(self):
+        policy = {"local_bypass": [], "rules": [
+            {"protocol": ["bittorrent"], "out": "block"},
+            {"protocol": ["http", "tls", "quic"], "network": "tcp,udp", "out": "direct"},
+            {"protocol": ["tls"], "out": "block", "enabled": False},
+        ], "profiles": [{"name": "office", "sources": ["192.168.10.5"],
+                           "default": "proxy", "rules": [{"protocol": ["bittorrent"], "out": "block"}]}]}
+        c=gen.build_config([link()],policy,"tproxy")
+        self.assertTrue(c["inbounds"][1]["sniffing"]["enabled"])
+        rules=c["routing"]["rules"]
+        self.assertEqual(rules[1], {"type":"field", "inboundTag":["lan-tproxy"],
+                         "sourceIP":["192.168.10.5/32"], "protocol":["bittorrent"], "outboundTag":"block"})
+        self.assertEqual(rules[3], {"type":"field", "inboundTag":["lan-tproxy"],
+                         "protocol":["bittorrent"], "outboundTag":"block"})
+        self.assertEqual(rules[4]["protocol"], ["http", "tls", "quic"])
+        self.assertEqual(rules[4]["network"], "tcp,udp")
+        self.assertEqual(rules[4]["outboundTag"], "direct")
+        self.assertEqual(rules[5]["balancerTag"], "pool")  # disabled rule omitted
+        self.assertEqual(len(gen.build_config([link()],policy,"socks")["routing"]["rules"]),1)
+
     def test_xhttp(self):
         c=gen.build_config([link(type="xhttp",flow="",path="/x",host="host.example",mode="auto",extra='{"scMaxConcurrentPosts":4}')],{},"socks")
         self.assertEqual(c["outbounds"][2]["streamSettings"]["xhttpSettings"]["path"],"/x")

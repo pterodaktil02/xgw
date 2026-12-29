@@ -267,7 +267,7 @@ def build_from_nodes(nodes, policy, mode):
     if mode == "tproxy":
         for raw in ordered_rules(policy):
             rule = {"type":"field","inboundTag":["lan-tproxy"]}
-            for k in ("domain","ip","sourceIP","port","network"):
+            for k in ("domain","ip","sourceIP","port","network","protocol"):
                 if k in raw:
                     rule[k] = raw[k]
             rules.append(target(rule,raw["out"]))

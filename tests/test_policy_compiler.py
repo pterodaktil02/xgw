@@ -75,6 +75,35 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(r[-1],{'out':'proxy'})
         self.assertEqual(make_plan(p)['direct_networks'],[])
 
+    def test_protocol_validation_and_default_templates(self):
+        root=Path(__file__).parent.parent
+        for name in ('policy.example.json','policy-profiles.example.json'):
+            p=json.loads((root/name).read_text())
+            validate_policy(p)
+            for rules in [p['rules'],*[profile['rules'] for profile in p.get('profiles',[])]]:
+                self.assertEqual(rules[0]['protocol'],['bittorrent'])
+                self.assertEqual(rules[0]['out'],'block')
+        for bad in (None, '', 'bittorrent', [], ['ssh'], ['vless'], ['HTTP'],
+                    ['http','http'], [42], [{}]):
+            with self.subTest(protocol=bad), self.assertRaises(PolicyError):
+                validate_policy({'rules':[{'protocol':bad,'out':'block'}]})
+        rule={'protocol':['http','tls','quic','bittorrent'],'out':'block'}
+        validate_policy({'rules':[rule]})
+        old={'rules':[],'default':'proxy'}
+        self.assertEqual(editable_policy(old)['rules'],[])
+
+    def test_protocol_rules_remain_in_xray(self):
+        target={'lan_interface':'office-lan','container_bridge':'proxy-net','container_name':'office-xgw'}
+        from router_policy import configured_plan
+        policy={'service':{'mode':'all','clients':[]},'local_bypass':[],'rules':[]}
+        before=configured_plan(policy,target)
+        policy['rules']=[{'protocol':['bittorrent'],'out':'block'},
+                         {'protocol':['http'],'ip':['203.0.113.0/24'],'out':'direct'}]
+        after=configured_plan(policy,target)
+        self.assertEqual(before['generation'],after['generation'])
+        self.assertEqual(after['direct_networks'],[])
+        self.assertEqual(scripts(after,before),scripts(before,before))
+
     def test_overlapping_profiles(self):
         a={'name':'a','sources':['192.168.88.0/24'],'default':'proxy','rules':[]}
         b={'name':'b','sources':['192.168.88.10'],'default':'direct','rules':[]}

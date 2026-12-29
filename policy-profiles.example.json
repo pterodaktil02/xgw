@@ -7,7 +7,9 @@
   "probe_interval": "10s",
   "sampling": 3,
   "timeout": "4s",
-  "rules": [],
+  "rules": [
+    {"protocol": ["bittorrent"], "out": "block", "comment": "BitTorrent"}
+  ],
   "profiles": [
     {
       "name": "Пример профиля — выборочный прямой выход",
@@ -16,6 +18,7 @@
       ],
       "default": "proxy",
       "rules": [
+        {"protocol": ["bittorrent"], "out": "block", "comment": "BitTorrent"},
         {
           "ip": [
             "192.0.2.8/32"
@@ -37,6 +40,7 @@
       ],
       "default": "direct",
       "rules": [
+        {"protocol": ["bittorrent"], "out": "block", "comment": "BitTorrent"},
         {
           "domain": [
             "domain:youtube.com",

@@ -63,7 +63,16 @@
   <header class="dialog-head"><h2 id="rule-title">Правило маршрутизации</h2><button type="button" class="quiet" id="rule-cancel">Закрыть</button></header>
   <div class="form-grid">
     <label>Выход<select id="rule-out"><option value="direct">WAN</option><option value="proxy">Прокси</option><option value="block">Блокировка</option></select></label>
-    <label>Сеть<select id="rule-network"><option value="">Любая</option><option>tcp</option><option>udp</option><option>tcp,udp</option></select></label>
+    <label>Транспортная сеть<select id="rule-network"><option value="">Любая</option><option>tcp</option><option>udp</option><option>tcp,udp</option></select></label>
+    <div class="wide">
+      <div id="rule-protocol-label" class="subtle">Прикладной протокол (без отметок — любой)</div>
+      <div class="actions" role="group" aria-labelledby="rule-protocol-label">
+        <label class="check"><input type="checkbox" id="rule-protocol-http"> HTTP</label>
+        <label class="check"><input type="checkbox" id="rule-protocol-tls"> TLS</label>
+        <label class="check"><input type="checkbox" id="rule-protocol-quic"> QUIC</label>
+        <label class="check"><input type="checkbox" id="rule-protocol-bittorrent"> BitTorrent</label>
+      </div>
+    </div>
     <div class="wide rule-geo-field">
       <label>Домены / GeoSite<textarea id="rule-domain" rows="3" placeholder="domain:example.org&#10;geosite:cloudflare"></textarea></label>
       <div class="actions"><button type="button" class="secondary mini" id="rule-geosite">Выбрать GeoSite…</button><div class="actions" id="rule-geosite-links"></div></div>

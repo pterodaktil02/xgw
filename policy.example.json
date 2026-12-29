@@ -7,7 +7,9 @@
   "probe_interval": "10s",
   "sampling": 3,
   "timeout": "4s",
-  "rules": [],
+  "rules": [
+    {"protocol": ["bittorrent"], "out": "block", "comment": "BitTorrent"}
+  ],
   "service": {
     "mode": "off",
     "clients": []

@@ -9,7 +9,8 @@ LOCAL_DEFAULTS = (
     '::/128', '::1/128', 'fc00::/7', 'fe80::/10', 'ff00::/8',
 )
 OUTS = {'direct', 'proxy', 'block'}
-MATCHES = {'domain', 'ip', 'sourceIP', 'port', 'network'}
+MATCHES = {'domain', 'ip', 'sourceIP', 'port', 'network', 'protocol'}
+PROTOCOLS = {'http', 'tls', 'quic', 'bittorrent'}
 
 class PolicyError(ValueError):
     pass
@@ -98,6 +99,11 @@ def check_rules(rules, profile=False):
         for f in ('domain', 'ip', 'sourceIP'):
             if f in r:
                 require(isinstance(r[f], list) and r[f] and all(isinstance(v, str) and v and not any(ord(c) < 32 or ord(c) == 127 for c in v) for v in r[f]), f'rule {i}: invalid {f}')
+        if 'protocol' in r:
+            protocols = r['protocol']
+            require(isinstance(protocols, list) and protocols and
+                    all(isinstance(v, str) and v in PROTOCOLS for v in protocols) and
+                    len(set(protocols)) == len(protocols), f'rule {i}: invalid protocol')
         if 'port' in r:
             require(isinstance(r['port'], str) and r['port'], f'rule {i}: invalid port')
         if 'network' in r:
