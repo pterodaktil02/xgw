@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let csrf='',state=null,draft=null,dirty=false,tab='overview',profile=-1,editing=-1;
-const labels={overview:['Обзор','Состояние ядра, базы и активная конфигурация'],lan:['LAN','Устройства, режим обслуживания и RouterOS'],servers:['Серверы и подписки','Источники узлов и штатный балансировщик Xray'],routing:['Маршрутизация','Локальные исключения, профили и порядок правил'],geo:['Geo-базы','Источники, расписание и результат проверки'],releases:['Конфигурации','Независимые контуры Xray и RouterOS']};
+const labels={overview:['Обзор','Трафик и состояние шлюза'],lan:['LAN','Устройства, режим обслуживания и RouterOS'],servers:['Серверы и подписки','Источники узлов и штатный балансировщик Xray'],routing:['Маршрутизация','Локальные исключения, профили и порядок правил'],geo:['Geo-базы','Источники, расписание и результат проверки'],releases:['Конфигурации','Независимые контуры Xray и RouterOS'],access:['Управление доступом','Пароль и доверенные сети'],updates:['Обновления','Версии шлюза и восстановление']};
 const names={direct:'WAN',proxy:'Прокси',block:'Блокировка'};
 const catalog=[
  ['Россия · IP','ip',['geoip:ru']],['Россия · домены','domain',['domain:ru','domain:xn--p1ai']],
@@ -34,7 +34,7 @@ function login(err=''){$('app').hidden=true;$('login').hidden=false;$('login-err
 async function api(path,body){let options={cache:'no-store',credentials:'same-origin'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-XGW-Request':'1','X-CSRF-Token':csrf};options.body=JSON.stringify(body)}let r=await fetch(path,options);let j=await r.json();if(!r.ok){if(r.status===401&&path!=='/api/login')login('Сеанс завершён');throw Error(j.error||'Ошибка запроса')}return j}
 async function load(reset=false){state=await api('/api/state');if(!draft||reset||!dirty)draft=structuredClone(state.policy);$('side-status').replaceChildren(el('span',{class:'dot '+(state.geo.core_ready?'good':'bad')}),state.geo.core_ready?'Ядро готово':'Ядро недоступно');$('build-top').disabled=state.job.state==='building'||!!state.router_transaction;render()}
 async function operation(fn,success){try{await fn();if(success)message(success);await load()}catch(e){message(e.message,'error')}}
-function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button'))b.classList.toggle('active',b.dataset.tab===tab);({overview,lan,servers,routing,geo,releases}[tab])()}
+function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button'))b.classList.toggle('active',b.dataset.tab===tab);$('build-top').hidden=!['servers','routing','releases'].includes(tab);$('page-action').hidden=!['access','updates'].includes(tab);$('page-action').textContent=tab==='access'?'Сменить пароль':'Проверить обновления';$('reload').hidden=tab==='updates';({overview,lan,servers,routing,geo,releases,access,updates}[tab])()}
 const modes={off:'Выключен',selected:'Выбранные устройства',all:'Весь LAN'};
 function textDialog(title,content){
   const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},title)));
@@ -67,10 +67,11 @@ function passwordDialog(){
   d.addEventListener('close',()=>{current.value=next.value=repeat.value='';d.remove()},{once:true});
   d.append(form,status);document.body.append(d);d.showModal();
 }
-async function accessDialog(){
+async function access(){
+  const root=$('access');const d=el('div',{class:'workflow'});root.replaceChildren(panel('Разрешённые сети',d));
   try{
     const a=await api('/api/access');
-    const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},'Управление доступом')));
+    if(tab!=='access'||!d.isConnected)return;
     const nets=textArea('management-networks',a.networks.join('\n'),5);
     const command=textArea('management-command','',12);command.readOnly=true;
     const status=el('p',{class:'subtle',role:'status'});
@@ -80,13 +81,12 @@ async function accessDialog(){
       const r=await api('/api/access/plan',{networks:cleanLines(nets.value)});
       command.value=r.command;copy.disabled=false;status.textContent='Команда подготовлена; настройки ещё не изменены.';
     }catch(e){status.textContent=e.message}finally{prepare.disabled=false}},'primary');
-    d.append(btn('Сменить пароль',passwordDialog),el('p',{class:'subtle'},'Текущий IP: '+a.client),
+    d.append(el('p',{class:'subtle'},'Текущий IP: '+a.client),
       field('Разрешённые приватные IPv4 CIDR (один на строку)',nets),
-      el('p',{class:'subtle'},'Доступ по IP источника с внутренних сетей, включая WireGuard. WAN запрещён.'),
+      el('p',{class:'subtle'},'Доступ по IP источника из разрешённых внутренних сетей. WAN запрещён.'),
       prepare,field('Команда Terminal MikroTik',command),copy,
       el('p',{class:'subtle'},'Сначала штатно отключите перенаправление XGW и остановите контейнер. Выполните команду в Terminal, затем запустите контейнер. Проверьте доступ и Xray, только затем включите перенаправление.'),
-      status,el('div',{class:'actions right'},btn('Закрыть',()=>d.close())));
-    d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();
+      status);
   }catch(e){message(e.message,'error')}
 }
 function routerReport(){
@@ -364,7 +364,89 @@ function servicePanel(){
 }
 function lan(){ $('lan').replaceChildren(servicePanel()); }
 function lanSummary(){const obs=state.router_status;return panel('LAN',el('div',{class:'facts'},fact('Подтверждённый режим',modes[state.confirmed_service?.mode]||'Не подтверждён'),fact('Gate по отчёту',obs?(obs.gate_enabled?'Включён':'Отключён'):'Неизвестно'),fact('Снимок RouterOS',date(obs?.received_at))),btn('Настроить LAN',()=>switchTab('lan')))}
-function overview(){let g=state.geo,latest=state.latest;let root=$('overview');root.replaceChildren(el('div',{class:'grid'},metric('Xray',g.core_ready?'Готов':'Не готов','Готовность локального SOCKS, не всех узлов'),metric('Узлы прокси',state.active.file_matches_core?state.active.nodes.length:'—','В активной конфигурации'),metric('Geo-базы',mib((g.files?.geoip?.size||0)+(g.files?.geosite?.size||0)),g.active==='builtin'?'Встроенные':'На постоянном хранилище')),el('div',{class:'grid two'},panel('Состояние шлюза',el('div',{class:'facts'},fact('Состояние',g.state),fact('Активные Geo',g.active),fact('Предыдущие Geo',g.previous),fact('Последнее обновление',date(g.last_success)),fact('Результат',g.last_result),fact('Свободное место',mib(state.disk_free)))),panel('Конфигурация',el('div',{class:'facts'},fact('Активный SHA256',state.active.sha256),fact('Файл совпадает с процессом',state.active.file_matches_core?'Да':'Нет / неизвестно'),fact('Правил Xray',state.active.rules),fact('Кандидат',latest?latest.release:'Не создан'),fact('Подтверждённый RouterOS',state.confirmed||'Не подтверждён')))),lanSummary(),panel('Последняя операция',el('div',{},el('p',{},state.job.message||'Нет активной сборки'),g.last_error?el('p',{class:'error'},g.last_error):null),btn('Конфигурации',()=>switchTab('releases'))))}
+function overview(){let g=state.geo,latest=state.latest;let root=$('overview');const opened=$('overview-diagnostics')?.open||false;root.replaceChildren(reactivation(),el('div',{class:'grid'},metric('Xray',g.core_ready?'Готов':'Не готов','Готовность локального SOCKS, не всех узлов'),metric('Узлы прокси',state.active.file_matches_core?state.active.nodes.length:'—','В активной конфигурации'),metric('Geo-базы',mib((g.files?.geoip?.size||0)+(g.files?.geosite?.size||0)),g.active==='builtin'?'Встроенные':'На постоянном хранилище')),el('div',{id:'traffic-view'}),lanSummary(),el('details',{id:'overview-diagnostics',class:'panel'},el('summary',{},'Диагностика'),el('div',{class:'grid two'},panel('Состояние шлюза',el('div',{class:'facts'},fact('Состояние',g.state),fact('Активные Geo',g.active),fact('Предыдущие Geo',g.previous),fact('Последнее обновление',date(g.last_success)),fact('Результат',g.last_result),fact('Свободное место',mib(state.disk_free)))),panel('Конфигурация',el('div',{class:'facts'},fact('Активный SHA256',state.active.sha256),fact('Файл совпадает с процессом',state.active.file_matches_core?'Да':'Нет / неизвестно'),fact('Правил Xray',state.active.rules),fact('Кандидат',latest?latest.release:'Не создан'),fact('Подтверждённый RouterOS',state.confirmed||'Не подтверждён')))),panel('Последняя операция',el('div',{},el('p',{},state.job.message||'Нет активной сборки'),g.last_error?el('p',{class:'error'},g.last_error):null),btn('Конфигурации',()=>switchTab('releases')))));$('overview-diagnostics').open=opened;renderTraffic();refreshTraffic()}
+let updateResult=null,updateBusy=false;
+function reactivation(){
+  if(!state.upgrade_pending&&!(state.confirmed_service?.mode!=='off'&&state.confirmed&&state.router_status?.gate_enabled===false))return el('div',{hidden:''});
+  return el('div',{class:'notice warn'},el('strong',{},'Перенаправление LAN: требуется проверка'),el('p',{},'После обновления старый отчёт недействителен. Проверьте Xray и RouterOS. Если режим обслуживания не выключен, выполните команду активации после проверки.'),
+    el('div',{class:'actions'},btn('Проверить RouterOS',routerReport),state.resume_command?btn('Команда включения LAN',()=>textDialog('Включение LAN после проверки',state.resume_command),'primary'):btn('Конфигурации Xray',()=>switchTab('releases'))));
+}
+function updates(){
+  const root=$('updates'),r=updateResult;
+  root.replaceChildren(reactivation(),panel('Версия XGW',el('div',{class:'workflow'},
+    fact('Установлено',(state.version||'0.9.0')+' Beta'),
+    fact('Доступный выпуск',r?.available?(r.available+(r.beta?' Beta':'')):'—'),
+    r?.error?el('p',{class:'error'},r.error):null,
+    r?.checked&&!r.newer?el('p',{class:'muted'},'Более нового готового выпуска не найдено.'):null,
+    !r?el('p',{class:'muted'},'Проверьте GitHub, чтобы найти новый выпуск. Обновления не выполняются автоматически.'):null,
+    updateBusy?el('p',{class:'muted'},'Проверка GitHub…'):null,
+    r?.newer?el('div',{class:'notice warn'},'Перед переключением сохраните /config и /state при остановленном контейнере и снова запустите старый экземпляр. После обновления LAN останется выключенным.'):null,
+    r?.newer?el('div',{class:'actions'},btn('Команда обновления MikroTik',()=>textDialog('Загрузка и запуск update.rsc',r.command),'primary',state.job.state==='building'||!!state.router_transaction),el('a',{class:'button secondary',href:r.release_url,target:'_blank',rel:'noopener noreferrer'},'Выпуск на GitHub')):null)),
+    panel('Откат версии',el('div',{class:'workflow'},el('p',{},'Предыдущий контейнер сохраняется. Откат не восстанавливает автоматически общие данные /state и /config. При необходимости восстановите резервную копию до запуска старой версии.'),
+    btn('Команда отката MikroTik',()=>textDialog('Откат контейнера', state.rollback_command),'secondary'),
+    el('p',{class:'subtle'},'Без сети импортируйте rollback.rsc из установочного ZIP. Gate после отката остаётся выключенным.'))));
+}
+async function checkUpdates(){
+  if(updateBusy)return;updateBusy=true;updates();
+  try{updateResult=await api('/api/updates')}catch(e){updateResult={error:e.message}}
+  finally{updateBusy=false;if(tab==='updates')updates()}
+}
+let trafficPeriod='hour',trafficData=null,trafficBusy=false,trafficError='';
+const trafficPeriods={hour:'Час',day:'Сутки',week:'Неделя',month:'Месяц'};
+function bytes(n){if(!Number.isFinite(n))return '—';const units=['Б','КиБ','МиБ','ГиБ','ТиБ'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toLocaleString('ru-RU',{maximumFractionDigits:i?1:0})+' '+units[i]}
+function speed(n){return Number.isFinite(n)?(n/1e6).toLocaleString('ru-RU',{maximumFractionDigits:2})+' Мбит/с':'—'}
+async function refreshTraffic(){
+  if(trafficBusy||!csrf||tab!=='overview')return;
+  trafficBusy=true;const period=trafficPeriod;
+  try{const r=await api('/api/traffic?period='+period);if(period===trafficPeriod){trafficData=r;trafficError=''}}
+  catch(e){trafficError=e.message}
+  finally{trafficBusy=false;if(tab==='overview'){renderTraffic();if(period!==trafficPeriod)refreshTraffic()}}
+}
+function trafficGraph(data,step,period){
+  const n={hour:60,day:288,week:168,month:240}[period],end=Math.floor(Date.now()/1000/step)*step;
+  const points=new Map(data.points.map(p=>[p[0],p.slice(1)]));
+  const max=Math.max(1,...data.points.flatMap(p=>p.slice(1)));
+  const canvas=el('canvas',{class:'traffic-chart',width:900,height:156,role:'img','aria-label':'Трафик по интервалам, входящий и исходящий'});
+  const c=canvas.getContext('2d');if(!c)return canvas;
+  c.fillStyle='#e2e8eb';for(let i=0;i<4;i++){let y=i*42+6;c.fillRect(0,y,900,1)}
+  const w=900/n;
+  for(let i=0;i<n;i++){const p=points.get(end-(n-1-i)*step);if(!p)continue;
+    for(let d=0;d<2;d++){const h=p[d]/max*132;if(!h)continue;c.fillStyle=d?'#087e90':'#91aeca';c.fillRect(i*w+d*w/2,140-h,Math.max(1,w/2-.5),h)}}
+  return el('div',{},el('div',{class:'chart-scale'},bytes(max)+' / интервал'),canvas,el('div',{class:'chart-scale'},'−'+trafficPeriods[period],el('span',{},'Сейчас')),el('p',{class:'subtle'},'↓ бирюзовый · ↑ синий · пустые интервалы — нет записанного трафика или измерений.'));
+}
+function trafficTable(data,kind,labels){
+  const devices=new Map((state.router_devices?.devices||[]).map(d=>[d.ip,d]));
+  const nodes=new Map((state.active.nodes||[]).map(n=>[n.tag,n]));
+  const rows=data.rows.map(r=>{
+    const current=labels[r.key],node=current&&nodes.get(current.tag);
+    const title=kind==='client'?(r.key==='other'?'Остальные':(devices.get(r.key)?.name||r.key)):
+      r.key==='direct'?'WAN напрямую':r.key==='block'?'Блокировка (байты)':r.key==='other'?'Остальные':node?.name||current?.name||'Прежний узел '+r.key.slice(-8);
+    const desc=kind==='client'&&title!==r.key?r.key:kind==='outbound'&&node?node.address:'';
+    const quality=node?.observation?.status;
+    const delay=node?.observation?.delay_ms;
+    return el('tr',{},el('td',{},el('strong',{},title),desc?el('div',{class:'subtle'},desc):null),
+      el('td',{},speed(r.rate?.[1])),el('td',{},speed(r.rate?.[0])),el('td',{},bytes(r.total[1])),el('td',{},bytes(r.total[0])),
+      kind==='outbound'?el('td',{},quality==='up'?'Доступен'+(Number.isFinite(delay)?' · '+delay+' мс':''):quality==='down'?'Недоступен':Number.isFinite(delay)?delay+' мс':'—'):null);
+  });
+  return el('div',{class:'table-wrap'},el('table',{},el('thead',{},el('tr',{},...['Устройство / выход','↓ Сейчас','↑ Сейчас','↓ За период','↑ За период',...(kind==='outbound'?['Задержка']:[])].map(x=>el('th',{},x)))),el('tbody',{},rows.length?rows:el('tr',{},el('td',{colspan:kind==='outbound'?6:5},'Пока нет записей')))),data.truncated?el('p',{class:'subtle'},'Список ограничен. Показано до 128 наиболее активных записей; учёт клиентов — до 1024 IP за запуск.'):null);
+}
+function renderTraffic(){
+  const root=$('traffic-view');if(!root)return;
+  const r=trafficData&&trafficData.period===trafficPeriod?trafficData:null;
+  const buttons=el('div',{class:'actions'},...Object.entries(trafficPeriods).map(([k,t])=>btn(t,()=>{trafficPeriod=k;renderTraffic();refreshTraffic()},k===trafficPeriod?'primary':'secondary')));
+  if(!r){root.replaceChildren(panel('Трафик XGW',el('p',{class:'muted'},trafficError||'Получение статистики…'),buttons));return}
+  const a=r.client,b=r.outbound;
+  const stale=!r.sample_at||Date.now()/1000-r.sample_at>30;
+  const valid=!stale&&a.status==='available';
+  const collected=(d)=>d.status==='available'&&!stale?'Сбор каждые 5 секунд':d.status==='warming'&&!stale?'Накопление первой выборки':'Нет текущих измерений';
+  const historyNote=r.history_ok?'С момента начала сбора; последние измерения сохраняются раз в минуту.':'История недоступна или неполна.';
+  const group=(key)=>b.groups?.[key]??0;
+  root.replaceChildren(panel('Трафик LAN через XGW',el('div',{class:'workflow'},el('div',{class:'grid'},metric('↓ Приём',valid?speed(a.rate?.[1]):'—',collected(a)),metric('↑ Передача',valid?speed(a.rate?.[0]):'—',collected(a)),metric('За период',r.history_ok&&a.points.length?bytes(a.total[0]+a.total[1]):'—',historyNote)),
+    trafficGraph(a,r.step,trafficPeriod),trafficTable(a,'client',r.labels),el('p',{class:'subtle'},'IPv4 TCP/UDP, попавшие в контейнер. Имена — из последнего снимка LAN. Не включает обход XGW на RouterOS; счётчики пакетов могут отличаться от полезной нагрузки.')),buttons),
+    panel('Выходы Xray',el('div',{class:'workflow'},el('div',{class:'grid'},metric('Через прокси',r.history_ok&&b.points.length?bytes(group('proxy')):'—',collected(b)),metric('Прямой выход',r.history_ok&&b.points.length?bytes(group('direct')):'—','Через Xray, без прокси'),metric('Блокировка',r.history_ok&&b.points.length?bytes(group('block')):'—','Учтённые Xray байты, не число блокировок')),
+    trafficGraph(b,r.step,trafficPeriod),trafficTable(b,'outbound',r.labels),el('p',{class:'subtle'},'Счётчики полезной нагрузки Xray, включая служебные проверки. Не суммируйте их с трафиком LAN.'),b.status==='unavailable'?el('p',{class:'notice warn'},'Нет счётчиков Xray. Примените конфигурацию Xray из версии 0.9.0 и проверьте готовность.'):null)));
+}
+
 async function revealSource(s,edit=false){
   try{
     const r=await api('/api/sources/reveal',{index:s.index,id:s.id});
@@ -648,8 +730,8 @@ function switchTab(k){if(tab==='servers'&&k!=='servers'){/* Settings are explici
 $('nav').addEventListener('click',e=>{let b=e.target.closest('button[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('reload').addEventListener('click',()=>operation(()=>Promise.resolve(),'Статус обновлён'));
 $('build-top').addEventListener('click',build);
-$('access').addEventListener('click',accessDialog);
-$('logout').addEventListener('click',async()=>{try{await api('/api/logout',{})}catch{}draft=null;dirty=false;login()});
+$('page-action').addEventListener('click',()=>{if(tab==='access')passwordDialog();else if(tab==='updates')checkUpdates()});
+$('logout').addEventListener('click',async()=>{try{await api('/api/logout',{})}catch{}draft=null;dirty=false;trafficData=null;updateResult=null;login()});
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/login',{password:$('password').value});$('password').value='';csrf=r.csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch(e){$('password').value='';login(e.message)}});
 (async()=>{try{csrf=(await api('/api/session')).csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch{login()}})();
 // Poll only monitoring pages, never replace partially edited forms.

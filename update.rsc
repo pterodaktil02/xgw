@@ -1,15 +1,16 @@
 # XGW updater from GitHub Container Registry (USB TAR fallback). RouterOS 7.25+, ARM64.
-# Set repository and explicit release version. Back up /state and /config first.
+# Select matching local release automatically, otherwise use versioned GHCR. Back up /state and /config first.
 {
-  :local xgwUSB "usb1-fs"
-  :local xgwSource "registry"
+  :local xgwUSB ""
+  :local xgwSource "auto"
+  :local xgwCheckOnly false
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.8.2"
-  # xgwRepository = lower-case GitHub owner/repository. "usb" is the offline fallback.
-  :local xgwBase ($xgwUSB . "/xgw-pilot")
+  :local xgwVersion "0.9.0"
+  # Default auto: prefer matching TAR beside update.rsc; otherwise use registry.
+  :local xgwBase ""
   :local xgwTar ""
-  :local xgwSuffix ("/xgw-pilot-" . $xgwVersion . "-arm64.tar")
-  :local xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
+  :local xgwSuffix ("/xgw-" . $xgwVersion . "-arm64.tar")
+  :local xgwRoot ""
   :local xgwNext ("xgw-pilot-next-v" . $xgwVersion)
   :local xgwPrev ("xgw-pilot-prev-v" . $xgwVersion)
   :local old ""
@@ -19,38 +20,92 @@
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
     :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Set an explicit release version" }
-    :if ($xgwSource = "registry") do={
-      :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Set GitHub owner/repository" }
-    } else={
-      :if ($xgwSource != "usb") do={ :error "Use registry or usb" }
+    :if (($xgwSource != "auto") && ($xgwSource != "usb") && ($xgwSource != "registry")) do={ :error "Use auto, usb or registry" }
+    :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Invalid GitHub owner/repository" }
+    :if ($xgwSource != "registry") do={
       :local xgwMatches 0
-      :foreach f in=[/file find] do={
-        :local n [:tostr [/file get $f name]]
-        :if ([:pick $n 0 ([:len $xgwUSB] + 1)] = ($xgwUSB . "/")) do={
-          :if ([:len $n] >= [:len $xgwSuffix]) do={
-            :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
-              :set xgwTar $n
-              :set xgwMatches ($xgwMatches + 1)
+      :foreach d in=[/disk find where fs=ext4 and mount-read-only=no] do={
+        :local mountName [:tostr [/disk get $d mount-point]]
+        :if (([:len $mountName] > 0) && (($xgwUSB = "") || ($xgwUSB = $mountName))) do={
+          :if ([:len [/file find where name=$mountName and type="disk"]] = 1) do={
+            :foreach f in=[/file find] do={
+              :local n [:tostr [/file get $f name]]
+              :if ([:pick $n 0 ([:len $mountName] + 1)] = ($mountName . "/")) do={
+                :if ([:len $n] >= [:len $xgwSuffix]) do={
+                  :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
+                    :local folder [:pick $n 0 ([:len $n] - [:len $xgwSuffix])]
+                    :local updater ($folder . "/update.rsc")
+                    :if ([:len [/file find where name=$updater]] = 1) do={
+                      :set xgwTar $n
+                      :set xgwMatches ($xgwMatches + 1)
+                      :put ("XGW-TAR-CANDIDATE|" . $n)
+                    }
+                  }
+                }
+              }
             }
           }
         }
       }
-      :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR on selected USB" }
+      :if (($xgwMatches > 1) || (($xgwSource = "usb") && ($xgwMatches != 1))) do={ :error "Expected exactly one matching ARM64 TAR beside update.rsc" }
+      :if ($xgwMatches = 1) do={ :set xgwSource "usb" } else={ :set xgwSource "registry" }
     }
     :set old [/container find where name="xgw-pilot"]
     :if ([:len $old] != 1) do={ :error "Expected a single xgw-pilot container" }
     :local oldTag [:tostr [/container get $old tag]]
     :if (($oldTag = $xgwVersion) || ([:pick $oldTag ([:len $oldTag] - [:len $xgwVersion] - 1) [:len $oldTag]] = (":" . $xgwVersion))) do={ :error "Requested version already installed" }
     :if ([/container get $old running] != true) do={ :error "Current container must be running" }
-    :if (([:len [/container find where name=$xgwNext or name=$xgwPrev or root-dir=$xgwRoot]] + [:len [/file find where name=$xgwRoot]]) > 0) do={ :error "Upgrade target already exists; inspect first" }
     :local veth [/container get $old interface]
     :local mounts [/container get $old mountlists]
     :local envs [/container get $old envlists]
     :local dns [/container get $old dns]
     :set oldBoot [/container get $old start-on-boot]
     :if (([:len $mounts] = 0) || ([:len $envs] = 0)) do={ :error "Missing existing mount or env lists" }
+    # Resolve the current persistent data directories, not the TAR disk.
+    :local stateCount 0
+    :local configCount 0
+    :local statePath ""
+    :local configPath ""
+    :foreach ml in=[:toarray [:tostr $mounts]] do={
+      :foreach m in=[/container mounts find where list=$ml] do={
+        :local dst [:tostr [/container mounts get $m dst]]
+        :local src [:tostr [/container mounts get $m src]]
+        :if ([:pick $src 0 1] = "/") do={ :set src [:pick $src 1 [:len $src]] }
+        :if ($dst = "/state") do={
+          :set stateCount ($stateCount + 1)
+          :set statePath $src
+        }
+        :if ($dst = "/config") do={
+          :set configCount ($configCount + 1)
+          :set configPath $src
+        }
+      }
+    }
+    :if (($stateCount != 1) || ($configCount != 1) || ([:len $statePath] < 7)) do={ :error "Expected one config and one state mount" }
+    :if ([:pick $statePath ([:len $statePath] - 6) [:len $statePath]] != "/state") do={ :error "Unsupported state mount layout" }
+    :set xgwBase [:pick $statePath 0 ([:len $statePath] - 6)]
+    :if ($configPath != ($xgwBase . "/config")) do={ :error "Config and state must share the XGW data directory" }
+    :local slash [:find $xgwBase "/"]
+    :if ([:typeof $slash] != "num") do={ :error "Data directory is not on mounted disk" }
+    :local storage [:pick $xgwBase 0 $slash]
+    :if (([:len [/file find where name=$storage and type="disk"]] != 1) || ([:len [/disk find where mount-point=$storage and fs=ext4 and mount-read-only=no]] != 1)) do={ :error "XGW data disk not mounted writable ext4" }
+    :if (([:len [/file find where name=$statePath and type="directory"]] != 1) || ([:len [/file find where name=$configPath and type="directory"]] != 1)) do={ :error "Existing XGW data directories missing" }
+    :local oldRoot [:tostr [/container get $old root-dir]]
+    :if ([:pick $oldRoot 0 1] = "/") do={ :set oldRoot [:pick $oldRoot 1 [:len $oldRoot]] }
+    :if ([:pick $oldRoot 0 ([:len $xgwBase] + 1)] != ($xgwBase . "/")) do={ :error "Existing root directory is outside XGW data directory" }
+    :set xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
+    :local absRoot ("/" . $xgwRoot)
+    :if (([:len [/container find where name=$xgwNext or name=$xgwPrev or root-dir=$xgwRoot or root-dir=$absRoot]] + [:len [/file find where name=$xgwRoot]]) > 0) do={ :error "Upgrade target already exists; inspect first" }
     :local gate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]
     :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
+    :put ("XGW-UPDATE-FROM|" . $oldTag)
+    :put ("XGW-UPDATE-TO|" . $xgwVersion)
+    :put ("XGW-UPDATE-SOURCE|" . $xgwSource)
+    :put ("XGW-UPDATE-DATA|" . $xgwBase)
+    :put ("XGW-UPDATE-ROOT|" . $xgwRoot)
+    :if ($xgwSource = "usb") do={ :put ("XGW-UPDATE-TAR|" . $xgwTar) } else={ :put ("XGW-UPDATE-IMAGE|ghcr.io/" . $xgwRepository . ":" . $xgwVersion) }
+    :put "XGW-UPDATE-PREFLIGHT-OK"
+    :if ($xgwCheckOnly = true) do={ :return true }
     :put "XGW: extracting new image, old container remains running"
     :if ($xgwSource = "registry") do={
       :local image ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)
@@ -89,6 +144,9 @@
     :set wait 0
     :while (($wait < 30) && ([/container get $old stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
     :if ([/container get $old stopped] != true) do={ :error "Old container stop timeout" }
+    # The saved RouterOS report predates gate shutdown and is no longer valid.
+    :local stale [/file find where name=($statePath . "/web/router-observed.json")]
+    :if ([:len $stale] = 1) do={ /file remove $stale }
     /container set $old name=$xgwPrev
     /container set $next name=xgw-pilot
     /container start $next

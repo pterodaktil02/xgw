@@ -277,6 +277,8 @@ def build_from_nodes(nodes, policy, mode):
     config = {
         "log":{"loglevel":"warning","access":"none"},
         "metrics":{"tag":"xgw-metrics","listen":"127.0.0.1:11111"},
+        "stats":{},
+        "policy":{"system":{"statsOutboundUplink":True,"statsOutboundDownlink":True}},
         "api":{"tag":"xgw-api","listen":"127.0.0.1:11112","services":["RoutingService"]},
         "inbounds":inbounds,
         "outbounds":[{"tag":"block","protocol":"blackhole"},

@@ -290,6 +290,7 @@ class Manager:
 
     def start_core(self, directory):
         self.core = subprocess.Popen(["xray","run",*self.core_args()],env=self.env(directory))
+        self.status["core_instance"]=uuid.uuid4().hex
         try:
             end = time.monotonic()+15
             good = 0

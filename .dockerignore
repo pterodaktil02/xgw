@@ -15,3 +15,7 @@
 !policy-profiles.example.json
 
 !router-settings.example.json
+
+!telemetry.py
+!release_check.py
+!traffic-nft.sh

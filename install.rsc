@@ -1,4 +1,4 @@
-# XGW 0.8.2 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
+# XGW 0.9.0 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
 # Automatic discovery; place install.rsc and matching TAR in the same folder.
 {
   # Empty settings enable automatic discovery.
@@ -11,7 +11,7 @@
   :local xgwPort 0
   :local xgwCheckOnly false
   :local xgwTar ""
-  :local xgwSuffix "/xgw-pilot-0.8.2-arm64.tar"
+  :local xgwSuffix "/xgw-0.9.0-arm64.tar"
 
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
@@ -48,7 +48,7 @@
     :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR beside install.rsc on mounted ext4 storage" }
     :set xgwUSB $xgwDisk
     :local xgwBase ($xgwUSB . "/xgw-pilot")
-    :local xgwRoot ($xgwBase . "/root-v082")
+    :local xgwRoot ($xgwBase . "/root-v090")
 
     # Discover WAN role from existing interface lists.
     :if ($xgwWAN = "") do={ :set xgwWAN "WAN" }

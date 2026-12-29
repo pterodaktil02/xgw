@@ -22,3 +22,12 @@ main,.page,.workflow{min-width:0}.workflow{display:grid;gap:12px;justify-items:s
 .login-card .brand{justify-content:center}
 .login-card .brand-logo{width:144px;height:144px}
 @media(max-width:850px){.sidebar .brand{flex-direction:row;justify-content:flex-start;padding:0 6px}.sidebar .brand-logo{width:56px;height:56px;padding:0;border-radius:0}.sidebar .brand small{display:block;font-size:12px}}
+
+/* Live traffic, local data only. */
+.traffic-chart{width:100%;height:156px;display:block}
+.chart-scale{display:flex;justify-content:space-between;font-size:.78rem;color:#687b84}
+#overview-diagnostics>summary{cursor:pointer;font-weight:600}
+#overview-diagnostics[open]>summary{margin-bottom:16px}
+#traffic-view{display:grid;gap:14px}
+#traffic-view .table-wrap{max-height:420px;overflow:auto}
+#traffic-view .table-wrap td{white-space:nowrap}

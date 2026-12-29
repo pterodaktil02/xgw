@@ -18,8 +18,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          grep -Fx "TAG=xgw-pilot:$version" build.sh
-          grep -Fx "OUT=xgw-pilot-$version-arm64.tar" build.sh
+          grep -Fx "TAG=xgw:$version" build.sh
+          grep -Fx "OUT=xgw-$version-arm64.tar" build.sh
+          grep -Fx "VERSION = \"$version\"" release_check.py
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "repo=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - name: Test source
@@ -45,11 +46,11 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sha256sum -c "xgw-pilot-$VERSION-arm64.tar.sha256"
+          sha256sum -c "xgw-$VERSION-arm64.tar.sha256"
           git archive --format=zip --output="xgw-$VERSION-source.zip" HEAD
           python3 -m zipfile -c "xgw-$VERSION-arm64-install.zip" \
-            "xgw-pilot-$VERSION-arm64.tar" "xgw-pilot-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc INSTALL.md README.md LICENSE "xgw-$VERSION-source.zip"
+            "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
+            install.rsc update.rsc rollback.rsc INSTALL.md README.md LICENSE "xgw-$VERSION-source.zip"
           python3 -m zipfile -t "xgw-$VERSION-arm64-install.zip"
       - name: Authenticate to GHCR
         uses: docker/login-action@v3
@@ -62,7 +63,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           IMAGE_REPO: ${{ steps.version.outputs.repo }}
         run: |
-          docker tag "xgw-pilot:$VERSION" "ghcr.io/$IMAGE_REPO:$VERSION"
+          docker tag "xgw:$VERSION" "ghcr.io/$IMAGE_REPO:$VERSION"
           docker push "ghcr.io/$IMAGE_REPO:$VERSION"
       - name: Publish release files
         env:
@@ -70,7 +71,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-            --title "XGW $VERSION" --notes "ARM64 pilot; verify RouterOS and LAN manually. See INSTALL.md." \
+            --title "XGW $VERSION Beta" --notes "ARM64 beta; verify RouterOS and LAN manually. See INSTALL.md." \
             "xgw-$VERSION-arm64-install.zip" \
-            "xgw-pilot-$VERSION-arm64.tar" "xgw-pilot-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc INSTALL.md LICENSE
+            "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
+            install.rsc update.rsc rollback.rsc INSTALL.md LICENSE

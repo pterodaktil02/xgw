@@ -32,7 +32,7 @@ class InstallTests(unittest.TestCase):
 
     def test_update_downloads_before_stopping_and_never_enables_gate(self):
         src=(ROOT/'update.rsc').read_text()
-        self.assertIn(':local xgwSource "registry"',src)
+        self.assertIn(':local xgwSource "auto"',src)
         self.assertIn('remote-image=$image check-certificate=yes',src)
         self.assertIn('file=$xgwTar',src)
         self.assertIn('mountlists=$mounts envlists=$envs',src)
@@ -43,5 +43,12 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn('/container remove',src)
         self.assertIn('XGW-ROLLBACK-REQUESTED',src)
         self.assertIn('[:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]]',src)
+
+    def test_rollback_preserves_data_and_never_activates(self):
+        src=(ROOT/'rollback.rsc').read_text()
+        self.assertLess(src.index('/ip firewall mangle disable $gate'),src.index('/container stop $current'))
+        self.assertLess(src.index('/container stop $current'),src.index('/container start $previous'))
+        self.assertNotIn('/ip firewall mangle enable',src)
+        self.assertNotIn('/container remove',src)
 
 if __name__=='__main__': unittest.main()

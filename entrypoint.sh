@@ -76,9 +76,11 @@ table ip xgw_pilot {
 NFT
   nft -c -f "$RULES"
   nft -f "$RULES"
+  # Optional accounting failure must never affect TProxy.
+  /usr/local/bin/xgw-traffic-setup "$IFACE" || true
   rm -f "$RULES"
   trap - EXIT HUP INT TERM
 fi
 
-echo "XGW pilot: starting Xray (mode=$MODE)."
+echo "XGW: starting Xray (mode=$MODE)."
 exec xgw-geo run

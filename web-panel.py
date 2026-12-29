@@ -24,13 +24,15 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, unquote
+from urllib.parse import urlsplit, unquote, parse_qs
 
 HERE = Path(__file__).resolve().parent
 BASE = Path("/usr/local/share/xgw") if HERE == Path("/usr/local/bin") else HERE
 sys.path.insert(0,str(BASE))
 from policy_model import LOCAL_DEFAULTS, editable_policy, ordered_rules, PolicyError
 from router_policy import validate_plan, digest, prepare_rsc, status_rsc, gate_status_rsc, devices_rsc, router_settings, render_target, configured_plan, make_plan, scripts, bootstrap_check_rsc, bootstrap_rsc, wizard_action_rsc, enabled_plan
+from telemetry import Traffic, PERIODS
+from release_check import VERSION, ReleaseCheck, fetch_command
 from subscriptions import MAX_BYTES, MAX_SOURCES, KNOWN_SCHEMES, SUPPORTED_SCHEMES, https_url, SubscriptionError, download_subscription, subscription_nodes
 GEN = runpy.run_path(str(BASE/"make-config.py"))
 G = runpy.run_path(str(Path("/usr/local/bin/xgw-geo") if HERE == Path("/usr/local/bin") else BASE/"geo-manager.py"))
@@ -561,6 +563,39 @@ class Store:
         for n in data["nodes"]:
             n["observation"]=(observations or {}).get(n["tag"],{"status":"pending" if observations is not None else "unknown","delay_ms":None})
         return data
+    def startup_version(self):
+        with self.lock:
+            marker=self.state/"software-version.json"
+            if read(marker,{}).get("version")!=VERSION:
+                if (self.state/"confirmed-plan.json").exists():
+                    (self.state/"router-observed.json").unlink(missing_ok=True)
+                    atomic(self.state/"upgrade-pending.json",{"version":VERSION})
+                atomic(marker,{"version":VERSION})
+
+    def traffic_source(self):
+        # Resolve numbered tags to immutable endpoint identities; tag numbers
+        # can be reassigned after subscription updates.
+        try: geo=read(self.geo/"status.json",{})
+        except G["UpdateError"] as e: raise ValueError("status unavailable") from e
+        if not geo.get("core_ready") or not geo.get("core_instance"):
+            raise ValueError("core not ready")
+        try: path=self.effective_config(geo)
+        except G["UpdateError"] as e: raise ValueError("config unavailable") from e
+        if hashfile(path)!=geo.get("config_sha256"): raise ValueError("config mismatch")
+        try: cfg=read(path)
+        except G["UpdateError"] as e: raise ValueError("config unavailable") from e
+        tags={};labels={}
+        inventory={n["tag"]:n.get("name") for n in (geo.get("managed_config") or {}).get("nodes",[])}
+        for n in cfg["outbounds"]:
+            tag=n.get("tag")
+            if tag in ("direct","block"): key=tag
+            elif n.get("protocol") in ("vless","hysteria"):
+                key="node-"+outbound_digest(n)
+            else: continue
+            tags[tag]=key
+            labels[key]={"tag":tag,"name":inventory.get(tag) or tag}
+        return (geo["core_instance"],geo["config_sha256"]),tags,labels
+
     def current(self):
         data=self.active_nodes()
         with self.lock:
@@ -585,7 +620,10 @@ class Store:
             router_matches=bool(confirmed and confirmed.get("generation")==desired_plan["generation"] and confirmed.get("router")==self.router)
             if router_item:
                 router_item={**router_item,"current":router_current,"needs_xray":self.router_needs_xray(router_item)}
-            return {"geo":geo,"active":data,"policy":draft,"locals":LOCAL_DEFAULTS,
+            resume=None
+            if confirmed and router_matches and not router_tx and geo.get("core_ready") and active_matches and enabled_plan(confirmed):
+                resume=scripts(confirmed,confirmed).get("router-enable.rsc")
+            return {"version":VERSION,"rollback_command":fetch_command("v"+VERSION,"rollback.rsc"),"upgrade_pending":bool(read(self.state/"upgrade-pending.json")),"resume_command":resume,"geo":geo,"active":data,"policy":draft,"locals":LOCAL_DEFAULTS,
                 "managed_apply":self.managed,"active_matches_settings":active_matches,"active_sources_match":sources_match,"xray_matches_settings":xray_matches,"has_active_policy":active_policy is not None,"router_matches_settings":router_matches,"router_desired_generation":desired_plan["generation"],"router_candidate":router_item,"router_transaction":router_tx,"mode":self.mode,"router_target":self.router,
                 "sources":source_summary(sources,self.source_meta()),"source_settings":self.source_settings(),"settings":view,"settings_error":settings_error,
                 "draft_matches_latest":self.latest_matches_settings(latest),
@@ -618,7 +656,11 @@ class Store:
                 "skipped_clients":skipped}
     def record_router_status(self,text):
         with self.lock:
-            atomic(self.state/"router-observed.json",self.parse_router_status(text))
+            report=self.parse_router_status(text)
+            atomic(self.state/"router-observed.json",report)
+            confirmed=read(self.state/"confirmed-plan.json")
+            if confirmed and report["gate_enabled"]==enabled_plan(confirmed):
+                (self.state/"upgrade-pending.json").unlink(missing_ok=True)
     def wizard_report(self,text,name,step,enabled):
         observed=self.parse_router_status(text)
         lines=[l.strip() for l in text.splitlines()]
@@ -1026,7 +1068,9 @@ class Store:
                 if not geo.get("core_ready") or geo.get("state")!="running" or self.active_policy() is None:
                     raise Fault(409,"Xray не готов; не завершайте настройку")
             atomic(self.state/"confirmed-plan.json",plan)
-            if observed is not None:atomic(self.state/"router-observed.json",observed)
+            if observed is not None:
+                atomic(self.state/"router-observed.json",observed)
+                (self.state/"upgrade-pending.json").unlink(missing_ok=True)
             else:(self.state/"router-observed.json").unlink(missing_ok=True)
             (self.state/"router-transaction.json").unlink(missing_ok=True)
     def abort_router(self,name,ack,report=None):
@@ -1265,6 +1309,16 @@ class Handler(BaseHTTPRequestHandler):
                 if route=="/api/access":
                     return self.js(200,{"networks":[str(n) for n in self.server.allowed],"client":self.client_address[0]})
                 if route=="/api/state": return self.js(200,st.current())
+                if route=="/api/traffic":
+                    period=parse_qs(urlsplit(self.path).query).get("period",["hour"])[0]
+                    if period not in PERIODS: raise Fault(400,"Неизвестный период")
+                    collector=getattr(self.server,"traffic",None)
+                    if collector is None: raise Fault(503,"Статистика недоступна")
+                    return self.js(200,collector.report(period))
+                if route=="/api/updates":
+                    checker=getattr(self.server,"release_check",None)
+                    if checker is None: raise Fault(503,"Проверка обновлений недоступна")
+                    return self.js(200,checker.check())
                 if route=="/api/outbounds": return self.js(200,st.active_nodes())
                 if route.startswith("/api/download/"):
                     parts=route.split("/")
@@ -1462,8 +1516,12 @@ def main():
         cert,key=prepare_cert(STATE,cert_ip)
         provision_install_password(STATE,os.environ.get("XGW_INSTALL_BOOTSTRAP")=="yes")
         app=Store(managed=True)
+        app.startup_version()
         threading.Thread(target=app.source_scheduler,daemon=True).start()
         server=Server((bind,port),app,allowed)
+        server.release_check=ReleaseCheck()
+        server.traffic=Traffic(STATE/"traffic.sqlite3",app.traffic_source)
+        threading.Thread(target=server.traffic.run,daemon=True).start()
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(cert,key)
         # Handshake in each worker, after accepted socket gets a timeout.

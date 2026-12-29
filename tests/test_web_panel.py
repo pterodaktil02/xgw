@@ -29,6 +29,17 @@ class Tests(unittest.TestCase):
         self.config=self.root/'config.json'
         self.config.write_text(json.dumps({'inbounds':[],'outbounds':[{'tag':'node-1','protocol':'vless','settings':{'id':'PRIVATE'}}],'routing':{'rules':[]}}))
         self.store=w.Store(self.state,self.geo,self.config,ROOT)
+    def test_upgrade_invalidates_old_report(self):
+        w.atomic(self.state/"confirmed-plan.json",self.store.router_plan(self.store.policy()))
+        w.atomic(self.state/"router-observed.json",{"gate_enabled":True})
+        self.store.startup_version()
+        self.assertFalse((self.state/"router-observed.json").exists())
+        self.assertTrue((self.state/"upgrade-pending.json").exists())
+        self.store.record_router_status("XGW-STATUS|true\nXGW-END")
+        self.assertFalse((self.state/"upgrade-pending.json").exists())
+        self.store.startup_version()
+        self.assertTrue((self.state/"router-observed.json").exists())
+
     def test_management_address_and_port(self):
         env={'XGW_WEB_BIND':'0.0.0.0','XGW_WEB_ALLOW':'10.42.0.0/16,192.168.89.2','XGW_WEB_PORT':'9443'}
         bind,port,nets=w.management_settings(env)

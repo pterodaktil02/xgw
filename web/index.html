@@ -37,15 +37,17 @@
       <button data-tab="routing">Маршрутизация</button>
       <button data-tab="geo">Geo-базы</button>
       <button data-tab="releases">Конфигурации</button>
+      <button data-tab="access">Управление доступом</button>
+      <button data-tab="updates">Обновления</button>
     </nav>
     <div class="sidebar-bottom">
       <div id="side-status" class="side-status"></div>
       <button id="logout" class="quiet">Выйти</button>
-      <small>XGW 0.8.2 · Xray 26.11.9</small>
+      <small>XGW 0.9.0 Beta · Xray 26.11.9</small>
     </div>
   </aside>
   <main>
-    <header class="topbar"><div><h1 id="page-title">Обзор</h1><p id="page-desc" class="muted"></p></div><div class="actions"><button id="access" class="secondary" type="button">Управление доступом</button><button id="reload" class="secondary">Обновить</button><button id="build-top" class="primary">Применить Xray</button></div></header>
+    <header class="topbar"><div><h1 id="page-title">Обзор</h1><p id="page-desc" class="muted"></p></div><div class="actions"><button id="page-action" class="secondary" type="button" hidden></button><button id="reload" class="secondary">Обновить</button><button id="build-top" class="primary">Применить Xray</button></div></header>
     <div id="message" role="status" hidden></div>
     <section id="overview" class="page"></section>
     <section id="lan" class="page" hidden></section>
@@ -53,6 +55,8 @@
     <section id="routing" class="page" hidden></section>
     <section id="geo" class="page" hidden></section>
     <section id="releases" class="page" hidden></section>
+    <section id="access" class="page" hidden></section>
+    <section id="updates" class="page" hidden></section>
   </main>
 </div>
 <dialog id="rule-dialog"><form id="rule-form">
