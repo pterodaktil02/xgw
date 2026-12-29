@@ -5,7 +5,7 @@
   :local xgwSource "auto"
   :local xgwCheckOnly false
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.9.3"
+  :local xgwVersion "0.9.4"
   # One-shot release pin, supplied by the SHA-512 verified Terminal command.
   :global xgwReleasePin
   :local xgwPin ""

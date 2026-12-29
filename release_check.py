@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 from urllib.parse import urlsplit
 
-VERSION = "0.9.3"
+VERSION = "0.9.4"
 REPO = "pterodaktil02/xgw"
 TAG = re.compile(r"v(\d{1,5})\.(\d{1,5})\.(\d{1,5})\Z")
 def version(tag):

@@ -2,7 +2,7 @@
 # Offline smoke test of the actual ARM64 image, including the shipped Xray.
 # Synthetic endpoints and credentials are NOT real. No outgoing network.
 set -eu
-TAG=${1:-xgw:0.9.3}
+TAG=${1:-xgw:0.9.4}
 docker run --rm --platform linux/arm64 --network none \
   --entrypoint /bin/sh "$TAG" -ec '
 umask 077
