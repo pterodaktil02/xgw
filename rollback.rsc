@@ -5,6 +5,8 @@
   :local previous ""
   :local failedName ""
   :local boot false
+  :local switching false
+  :local previousName ""
   :onerror rollbackError in={
     :if ([:len $current] != 1) do={ :error "Expected one active XGW container" }
     :local tag [:tostr [/container get $current tag]]
@@ -19,6 +21,9 @@
     :set failedName ("xgw-failed-v" . $tag)
     :if (([:len $previous] != 1) || ([:len [/container find where name=$failedName]] > 0)) do={ :error "Expected unique previous container and free rollback name" }
     :if ([/container get $previous stopped] != true) do={ :error "Previous container must be stopped" }
+    :if ([/container get $previous start-on-boot] != false) do={ :error "Previous container autostart must be disabled" }
+    :if ([/container get $previous envlists] != [/container get $current envlists]) do={ :error "Environment list mismatch" }
+    :if ([/container get $current running] != true) do={ :error "Current container must be running" }
     :if ([/container get $previous interface] != [/container get $current interface]) do={ :error "Container interface mismatch" }
     :if ([/container get $previous mountlists] != [/container get $current mountlists]) do={ :error "Mount list mismatch" }
     :local report ""
@@ -50,6 +55,8 @@
     }
     :if (!$xgwClean) do={ :error "XGW: conntrack cleanup incomplete; current container untouched, gate disabled" }
     :set boot [/container get $current start-on-boot]
+    :set previousName [:tostr [/container get $previous name]]
+    :set switching true
     /container set $current start-on-boot=no
     :if ([/container get $current running] = true) do={ /container stop $current }
     :local wait 0
@@ -69,6 +76,44 @@
     :put "XGW-ROLLBACK-STARTED; verify panel and Xray; gate remains disabled"
   } do={
     :put ("XGW-ROLLBACK-ERROR|" . $rollbackError)
+    :if ($switching = true) do={
+      :onerror recoveryError in={
+        /container set $previous start-on-boot=no
+        :if ([/container get $previous running] = true) do={
+          /container stop $previous
+        }
+        :local wait 0
+        :while (($wait < 30) && ([/container get $previous stopped] != true)) do={
+          :delay 2s
+          :set wait ($wait + 1)
+        }
+        :if ([/container get $previous stopped] != true) do={
+          :error "Recovery: previous container not stopped"
+        }
+        :if ([/container get $previous name] != $previousName) do={
+          /container set $previous name=$previousName
+        }
+        :if ([/container get $current name] != "xgw") do={
+          /container set $current name=xgw
+        }
+        /container set $current start-on-boot=$boot
+        :if ([/container get $current stopped] = true) do={
+          /container start $current
+        }
+        :set wait 0
+        :while (($wait < 60) && ([/container get $current running] != true)) do={
+          :delay 2s
+          :set wait ($wait + 1)
+        }
+        :delay 10s
+        :if ([/container get $current running] != true) do={
+          :error "Recovery: original container not running"
+        }
+        :put "XGW-ROLLBACK-RECOVERED"
+      } do={
+        :put ("XGW-ROLLBACK-RECOVERY-ERROR|" . $recoveryError)
+      }
+    }
     :put "Gate remains disabled if recovery started. Inspect container names and state before proceeding."
   }
 }

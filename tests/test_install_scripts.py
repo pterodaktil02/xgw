@@ -158,4 +158,24 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn('/ip firewall mangle enable',src)
         self.assertNotIn('/container remove',src)
 
+    def test_rollback_recovers_original_container(self):
+        src=(ROOT/'rollback.rsc').read_text()
+        self.assertIn(':local switching false',src)
+        self.assertLess(
+            src.index(':set switching true'),
+            src.index('/container set $current start-on-boot=no')
+        )
+        recovery=src.split(':onerror recoveryError in={',1)[1]
+        self.assertLess(
+            recovery.index('/container stop $previous'),
+            recovery.index('/container set $current name=xgw')
+        )
+        self.assertLess(
+            recovery.index('Recovery: previous container not stopped'),
+            recovery.index('/container start $current')
+        )
+        self.assertIn('/container set $current start-on-boot=$boot',recovery)
+        self.assertIn('XGW-ROLLBACK-RECOVERED',recovery)
+        self.assertIn('XGW-ROLLBACK-RECOVERY-ERROR',recovery)
+
 if __name__=='__main__': unittest.main()
