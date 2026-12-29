@@ -12,6 +12,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Validate release version
         id: version
         shell: bash
@@ -72,3 +74,8 @@ jobs:
             "xgw-$VERSION-arm64-install.zip" \
             "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
             install.rsc update.rsc rollback.rsc INSTALL.md LICENSE
+      - name: Advance public installation channel
+        run: |
+          # Point only to the exact successfully published release commit.
+          # A non-fast-forward push fails instead of moving the channel backwards.
+          git push origin "${GITHUB_SHA}:refs/heads/release"

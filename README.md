@@ -30,14 +30,14 @@ RouterOS направляет выбранный IPv4 TCP/UDP-трафик в и
 ```routeros
 {
   :onerror fetchError in={
-    :local result [/tool fetch url="https://raw.githubusercontent.com/pterodaktil02/xgw/v0.9.1/install.rsc" check-certificate=yes output=file dst-path="xgw-install-v0.9.1.rsc" as-value]
+    :local result [/tool fetch url="https://raw.githubusercontent.com/pterodaktil02/xgw/release/install.rsc" check-certificate=yes output=file dst-path="xgw-install.rsc" as-value]
     :if (($result->"status") != "finished") do={ :error "Download not finished" }
-    /import file-name="xgw-install-v0.9.1.rsc"
+    /import file-name="xgw-install.rsc"
   } do={ :put ("XGW-FETCH-ERROR|" . $fetchError) }
 }
 ```
 
-Установщик определит накопитель и LAN, загрузит образ ARM64 из GHCR и сообщит адрес HTTPS-панели и начальный пароль. Войдите в панель, пройдите мастер и настройте маршрутизацию и подписки.
+Команда не зависит от номера выпуска: ветка `release` обновляется после успешной публикации. Установщик определит накопитель и LAN, загрузит соответствующий образ ARM64 из GHCR и сообщит адрес HTTPS-панели и начальный пароль. Войдите в панель, пройдите мастер и настройте маршрутизацию и подписки.
 
 Для установки без доступа к GitHub скачайте ZIP из [GitHub Releases](https://github.com/pterodaktil02/xgw/releases), распакуйте на USB и импортируйте `install.rsc` — при наличии подходящего TAR он будет использован автоматически.
 

@@ -37,15 +37,14 @@ USB с ext4 — заранее копировать образ, скрипты �
 ```routeros
 {
   :onerror fetchError in={
-    :local result [/tool fetch url="https://raw.githubusercontent.com/pterodaktil02/xgw/v0.9.1/install.rsc" check-certificate=yes output=file dst-path="xgw-install-v0.9.1.rsc" as-value]
+    :local result [/tool fetch url="https://raw.githubusercontent.com/pterodaktil02/xgw/release/install.rsc" check-certificate=yes output=file dst-path="xgw-install.rsc" as-value]
     :if (($result->"status") != "finished") do={ :error "Download not finished" }
-    /import file-name="xgw-install-v0.9.1.rsc"
+    /import file-name="xgw-install.rsc"
   } do={ :put ("XGW-FETCH-ERROR|" . $fetchError) }
 }
 ```
 
-Скрипт загружается по тегу GitHub, а образ — из `ghcr.io/pterodaktil02/xgw:0.9.1`
-с проверкой сертификатов HTTPS. Установщик находит единственный
+Скрипт загружается из ветки `release`, которая указывает на последний опубликованный выпуск. GitHub Actions обновляет её только после публикации образа и файлов релиза. Установщик загружает соответствующий ему версионный образ GHCR с проверкой сертификатов HTTPS. Установщик находит единственный
 смонтированный ext4-накопитель с разрешённой записью, статический
 приватный IPv4 интерфейса из списка LAN, его подсеть, список WAN и
 порт панели (9443–9453). При неоднозначности он остановится до изменения

@@ -33,8 +33,15 @@ class InstallTests(unittest.TestCase):
         self.assertLess(src.index('Unexpected image tag'),src.index('/container start $ct'))
         for name in ('README.md','INSTALL.md'):
             docs=(ROOT/name).read_text()
-            self.assertIn('https://raw.githubusercontent.com/pterodaktil02/xgw/v0.9.1/install.rsc',docs)
+            self.assertIn('https://raw.githubusercontent.com/pterodaktil02/xgw/release/install.rsc',docs)
             self.assertIn('check-certificate=yes',docs)
+
+    def test_public_install_channel_after_release(self):
+        workflow=(ROOT/'.github/workflows/release.yml').read_text()
+        self.assertIn('fetch-depth: 0',workflow)
+        self.assertLess(workflow.index('docker push "ghcr.io/'),workflow.index('gh release create'))
+        self.assertLess(workflow.index('gh release create'),workflow.index('git push origin "${GITHUB_SHA}:refs/heads/release"'))
+        self.assertNotIn('git push --force',workflow)
 
     def test_seed_and_bootstrap_are_fail_closed(self):
         src=(ROOT/'install.rsc').read_text()
