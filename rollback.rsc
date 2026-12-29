@@ -58,21 +58,19 @@
     :set boot [/container get $current start-on-boot]
     :set previousName [:tostr [/container get $previous name]]
     :set switching true
-    :put ("DEBUG-CURRENT|" . $current . "|" . [/container get $current name])
-    :put ("DEBUG-PREVIOUS|" . $previous . "|" . [/container get $previous name])
     /container set $current start-on-boot=no
-    :put ("DEBUG-BEFORE-STOP|running=" . [/container get $current running] . "|stopped=" . [/container get $current stopped])
-    :if ([/container get $current running] = true) do={
-      /container stop $current
-      :put "DEBUG-STOP-ISSUED"
-    }
     :local wait 0
+    :local stopIssued false
+
     :while (($wait < 30) && ([/container get $current stopped] != true)) do={
-      :put ("DEBUG-WAIT|" . $wait . "|running=" . [/container get $current running] . "|stopped=" . [/container get $current stopped])
+      :if (($stopIssued = false) && ([/container get $current running] = true)) do={
+        /container stop $current
+        :set stopIssued true
+        :put "XGW-ROLLBACK-STOP-ISSUED"
+      }
       :delay 2s
       :set wait ($wait + 1)
     }
-    :put ("DEBUG-FINAL|" . $wait . "|running=" . [/container get $current running] . "|stopped=" . [/container get $current stopped])
     :if ([/container get $current stopped] != true) do={ :error "Current container stop timeout" }
     :local stale [/file find where name=$report]
     :if ([:len $stale] = 1) do={ /file remove $stale }
