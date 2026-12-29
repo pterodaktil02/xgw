@@ -126,6 +126,13 @@ class InstallTests(unittest.TestCase):
         self.assertIn('XGW-ROLLBACK-REQUESTED',src)
         self.assertNotIn('/file remove $backup',src)
 
+    def test_cleanup_accepts_routeros_container_store(self):
+        src=(ROOT/'cleanup.rsc').read_text()
+        self.assertIn(
+            'name=$keepRoot and (type="directory" or type="container store")',
+            src
+        )
+
     def test_cleanup_protects_active_and_immediate_previous(self):
         src=(ROOT/'cleanup.rsc').read_text()
         delete=src.index('/container remove $c')

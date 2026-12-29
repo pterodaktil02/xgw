@@ -58,7 +58,7 @@
     :local keepID [:pick $keep 0]
     :local keepVersion [$getVersion [/container get $keep tag]]
     :local keepRoot [$normalize [/container get $keep root-dir]]
-    :if (($keepRoot != ($base . "/root-v" . $keepVersion)) || ($keepRoot = $activeRoot) || ([:len [/file find where name=$keepRoot and type="directory"]] != 1)) do={ :error "Immediate rollback root invalid" }
+    :if (($keepRoot != ($base . "/root-v" . $keepVersion)) || ($keepRoot = $activeRoot) || ([:len [/file find where name=$keepRoot and (type="directory" or type="container store")]] != 1)) do={ :error "Immediate rollback root invalid" }
     :local backup ($base . "/backup-to-v" . $version)
     :local marker [/file find where name=($backup . "/complete.txt")]
     :if (([:len $marker] != 1) || ([:len [/file find where name=($backup . "/config") and type="directory"]] != 1) || ([:len [/file find where name=($backup . "/state") and type="directory"]] != 1)) do={ :error "Complete immediate backup required; nothing removed" }
