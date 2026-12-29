@@ -853,7 +853,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(code,200)
         self.assertIn(b'href="/favicon.svg"',body)
         self.assertIn(b'src="/logo.svg"',body)
-        self.assertIn(b'src="/logo-dark.svg"',body)
+        self.assertIn(b'class="masthead"',body)
+        self.assertEqual(body.count(b'src="/logo.svg"'),2)
         for asset in ('logo.svg','logo-dark.svg','favicon.svg'):
             code,body,headers=req('GET','/'+asset)
             self.assertEqual(code,200)
