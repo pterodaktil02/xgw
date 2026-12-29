@@ -2,7 +2,7 @@
 # Preserve existing backup and remove only the failed target container.
 {
   :local xgwVersion "0.9.4"
-  :local xgwCheckOnly true
+  :local xgwCheckOnly false
 
   :local normalize do={
     :local p [:tostr $1]
