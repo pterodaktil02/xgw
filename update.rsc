@@ -188,23 +188,79 @@
     :foreach part in=[:toarray "config,state"] do={
       :local src ($xgwBase . "/" . $part)
       :local dst ($backup . "/" . $part)
-      /file copy [find where name=$src] name=$dst
-      :if ([:len [/file find where name=$dst and type="directory"]] != 1) do={ :error "Backup directory missing" }
+      :local started [:timestamp]
       :local prefix ($src . "/")
+      :local items [/file print as-value where name~("^" . $prefix)]
+      :local dirs 0
       :local files 0
-      :foreach f in=[/file find] do={
-        :local n [:tostr [/file get $f name]]
-        :if ([:pick $n 0 [:len $prefix]] = $prefix) do={
-          :local copyName ($dst . [:pick $n [:len $src] [:len $n]])
-          :local copied [/file find where name=$copyName]
-          :if ([:len $copied] != 1) do={ :error "Backup entry missing" }
-          :if ([/file get $f type] != [/file get $copied type]) do={ :error "Backup entry type mismatch" }
-          :if ([/file get $f type] != "directory") do={
-            :if ([/file get $f size] != [/file get $copied size]) do={ :error "Backup file size mismatch" }
-          }
-          :set files ($files + 1)
+      :local bytes 0
+      :local created 0
+
+      /file add name=$dst type=directory
+
+      :foreach f in=$items do={
+        :if (($f->"type") = "directory") do={
+          :set dirs ($dirs + 1)
         }
       }
+
+      :while ($created < $dirs) do={
+        :local before $created
+        :foreach f in=$items do={
+          :if (($f->"type") = "directory") do={
+            :local n ($f->"name")
+            :local target ($dst . [:pick $n [:len $src] [:len $n]])
+            :if ([:len [/file find where name=$target]] = 0) do={
+              :do {
+                /file add name=$target type=directory
+                :set created ($created + 1)
+              } on-error={}
+            }
+          }
+        }
+        :if ($created = $before) do={
+          :error "Backup directory creation stalled"
+        }
+      }
+
+      :put ("XGW-BACKUP-DIRECTORIES|" . $part . "|" . $created)
+
+      :foreach f in=$items do={
+        :if (($f->"type") != "directory") do={
+          :local n ($f->"name")
+          :local target ($dst . [:pick $n [:len $src] [:len $n]])
+          /file copy ($f->".id") name=$target
+          :set files ($files + 1)
+          :set bytes ($bytes + ($f->"size"))
+          :if (($files % 20) = 0) do={
+            :put ("XGW-BACKUP-PROGRESS|" . $part . "|" . $files . "|" . ([:timestamp] - $started))
+          }
+        }
+      }
+
+      :local inventory [:toarray ""]
+      :local copied [/file print as-value where name~("^" . $dst . "/")]
+
+      :if ([:len $copied] != [:len $items]) do={
+        :error "Backup inventory count mismatch"
+      }
+
+      :foreach f in=$copied do={
+        :local n ($f->"name")
+        :local rel [:pick $n [:len $dst] [:len $n]]
+        :set ($inventory->$rel) (($f->"type") . "|" . ($f->"size"))
+      }
+
+      :foreach f in=$items do={
+        :local n ($f->"name")
+        :local rel [:pick $n [:len $src] [:len $n]]
+        :local expected (($f->"type") . "|" . ($f->"size"))
+        :if (($inventory->$rel) != $expected) do={
+          :error ("Backup inventory mismatch|" . $rel)
+        }
+      }
+
+      :put ("XGW-BACKUP-VERIFIED|" . $part . "|entries=" . [:len $items] . "|bytes=" . $bytes . "|time=" . ([:timestamp] - $started))
       :put ("XGW-BACKUP-COPIED|" . $part . "|" . $files)
     }
     :local marker ($backup . "/complete.txt")
