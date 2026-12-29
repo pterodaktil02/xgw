@@ -118,11 +118,11 @@ class CompilerTests(unittest.TestCase):
         changed=scripts(p)
         self.assertEqual(set(changed),{'router-prepare.rsc','router-policy.rsc','router-rollback.rsc'})
         a=changed['router-policy.rsc']
-        self.assertIn('XGW: disable pilot gate first',a)
+        self.assertIn('XGW: disable LAN gate first',a)
         self.assertIn('place-before=$xgwAnchor',a)
         self.assertIn('action=accept protocol=tcp',a)
         self.assertIn('action=accept protocol=udp',a)
-        self.assertNotIn('XGW-TEST gate"]',a)  # precise gate selector, not comment-only
+        self.assertNotIn('XGW-LAN gate"]',a)  # precise gate selector, not comment-only
         self.assertNotIn('/ip firewall address-list remove',a)
         self.assertNotIn('/ip route',a)
         self.assertNotIn('/system scheduler',a)
@@ -130,7 +130,7 @@ class CompilerTests(unittest.TestCase):
         self.assertIn('disable $xgwRule',changed['router-rollback.rsc'])
         self.assertIn('disable $xgwLegacy',a)
         self.assertIn('enable $xgwLegacy',changed['router-rollback.rsc'])
-        self.assertIn('connection-mark="xgw-test"',changed['router-prepare.rsc'])
+        self.assertIn('connection-mark="xgw-lan"',changed['router-prepare.rsc'])
         with self.assertRaises(ValueError): validate_plan({**p,'networks':[], 'generation':'wrong'})
         with self.assertRaises(ValueError): validate_plan({**p,'direct_networks':['\"; /ip firewall remove']})
 

@@ -34,7 +34,7 @@ function login(err=''){$('app').hidden=true;$('login').hidden=false;$('login-err
 async function api(path,body){let options={cache:'no-store',credentials:'same-origin'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-XGW-Request':'1','X-CSRF-Token':csrf};options.body=JSON.stringify(body)}let r=await fetch(path,options);let j=await r.json();if(!r.ok){if(r.status===401&&path!=='/api/login')login('Сеанс завершён');throw Error(j.error||'Ошибка запроса')}return j}
 async function load(reset=false){state=await api('/api/state');if(!draft||reset||!dirty)draft=structuredClone(state.policy);$('side-status').replaceChildren(el('span',{class:'dot '+(state.geo.core_ready?'good':'bad')}),state.geo.core_ready?'Ядро готово':'Ядро недоступно');$('build-top').disabled=state.job.state==='building'||!!state.router_transaction;render()}
 async function operation(fn,success){try{await fn();if(success)message(success);await load()}catch(e){message(e.message,'error')}}
-function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button'))b.classList.toggle('active',b.dataset.tab===tab);$('build-top').hidden=!['servers','routing','releases'].includes(tab);$('page-action').hidden=!['access','updates'].includes(tab);$('page-action').textContent=tab==='access'?'Сменить пароль':'Проверить обновления';$('reload').hidden=tab==='updates';({overview,lan,servers,routing,geo,releases,access,updates}[tab])()}
+function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button'))b.classList.toggle('active',b.dataset.tab===tab);$('build-top').hidden=!['servers','routing','releases'].includes(tab);$('page-action').hidden=tab!=='updates';$('page-action').textContent='Проверить обновления';$('reload').hidden=tab==='updates';({overview,lan,servers,routing,geo,releases,access,updates}[tab])()}
 const modes={off:'Выключен',selected:'Выбранные устройства',all:'Весь LAN'};
 function textDialog(title,content){
   const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},title)));
@@ -43,32 +43,28 @@ function textDialog(title,content){
   d.append(t,el('div',{class:'actions right'},copy,btn('Закрыть',()=>d.close())));
   d.addEventListener('close',()=>d.remove(),{once:true});document.body.append(d);d.showModal();
 }
-function passwordDialog(){
-  const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},'Смена пароля')));
+function passwordPanel(){
   const current=valueInput('current-password','',{type:'password',name:'current-password',autocomplete:'current-password',required:''});
   const next=valueInput('new-password','',{type:'password',name:'new-password',autocomplete:'new-password',minlength:8,maxlength:256,required:''});
   const repeat=valueInput('repeat-password','',{type:'password',name:'repeat-password',autocomplete:'new-password',minlength:8,maxlength:256,required:''});
   const status=el('p',{class:'subtle',role:'status'}),save=el('button',{class:'primary',type:'submit'},'Сохранить пароль');
-  const close=btn('Закрыть',()=>d.close());
-  const form=el('form',{method:'post',class:'form-grid'},el('input',{type:'text',name:'username',autocomplete:'username',value:'admin',hidden:''}),field('Текущий пароль',current),field('Новый пароль (от 8 символов)',next),field('Повторите новый пароль',repeat),el('div',{class:'actions right wide'},close,save));
+  const form=el('form',{method:'post',class:'form-grid password-form'},el('input',{type:'text',name:'username',autocomplete:'username',value:'admin',hidden:''}),field('Текущий пароль',current),field('Новый пароль (от 8 символов)',next),field('Повторите новый пароль',repeat),el('div',{class:'actions wide'},save));
   let pending=false;
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(pending)return;
     if(next.value.length<8||next.value.length>256||next.value!==repeat.value){status.textContent='Пароли должны совпадать и содержать от 8 до 256 символов.';return;}
-    pending=true;save.disabled=close.disabled=true;
+    pending=true;save.disabled=true;
     try{
       const r=await api('/api/password',{current:current.value,new:next.value});
       csrf=r.csrf;current.value=next.value=repeat.value='';
       status.textContent='Пароль изменён. Остальные сеансы завершены.';
     }catch(error){status.textContent=error.message}
-    finally{pending=false;save.disabled=close.disabled=false;}
+    finally{pending=false;save.disabled=false;}
   });
-  d.addEventListener('cancel',e=>{if(pending)e.preventDefault()});
-  d.addEventListener('close',()=>{current.value=next.value=repeat.value='';d.remove()},{once:true});
-  d.append(form,status);document.body.append(d);d.showModal();
+  return panel('Смена пароля',el('div',{class:'workflow password-workflow'},form,status));
 }
 async function access(){
-  const root=$('access');const d=el('div',{class:'workflow'});root.replaceChildren(panel('Разрешённые сети',d));
+  const root=$('access');const d=el('div',{class:'workflow access-workflow'});root.replaceChildren(panel('Разрешённые сети',d),passwordPanel());
   try{
     const a=await api('/api/access');
     if(tab!=='access'||!d.isConnected)return;
@@ -76,15 +72,16 @@ async function access(){
     const command=textArea('management-command','',12);command.readOnly=true;
     const status=el('p',{class:'subtle',role:'status'});
     const copy=btn('Копировать команду',async()=>{try{await navigator.clipboard.writeText(command.value)}catch{command.focus();command.select()}},'secondary',true);
-    nets.addEventListener('input',()=>{command.value='';copy.disabled=true});
-    const prepare=btn('Подготовить команду MikroTik',async()=>{prepare.disabled=true;command.value='';copy.disabled=true;try{
+    const commandBox=el('div',{class:'access-command',hidden:''},field('Команда Terminal MikroTik',command),el('div',{class:'actions'},copy));
+    nets.addEventListener('input',()=>{command.value='';copy.disabled=true;commandBox.hidden=true;status.textContent=''});
+    const prepare=btn('Подготовить команду MikroTik',async()=>{prepare.disabled=true;command.value='';copy.disabled=true;commandBox.hidden=true;status.textContent='';try{
       const r=await api('/api/access/plan',{networks:cleanLines(nets.value)});
-      command.value=r.command;copy.disabled=false;status.textContent='Команда подготовлена; настройки ещё не изменены.';
+      command.value=r.command;copy.disabled=false;commandBox.hidden=false;status.textContent='Команда подготовлена; настройки ещё не изменены.';
     }catch(e){status.textContent=e.message}finally{prepare.disabled=false}},'primary');
     d.append(el('p',{class:'subtle'},'Текущий IP: '+a.client),
       field('Разрешённые приватные IPv4 CIDR (один на строку)',nets),
       el('p',{class:'subtle'},'Доступ по IP источника из разрешённых внутренних сетей. WAN запрещён.'),
-      prepare,field('Команда Terminal MikroTik',command),copy,
+      prepare,commandBox,
       el('p',{class:'subtle'},'Сначала штатно отключите перенаправление XGW и остановите контейнер. Выполните команду в Terminal, затем запустите контейнер. Проверьте доступ и Xray, только затем включите перенаправление.'),
       status);
   }catch(e){message(e.message,'error')}
@@ -104,7 +101,7 @@ function bootstrapWizard(){
   if(wizardDialog?.open)return;
   const d=el('dialog',{class:'bootstrap-wizard'}),body=el('div',{class:'bootstrap-body'});
   wizardDialog=d;d.append(body);
-  const target=state.router_target||{lan_interface:'bridge',container_bridge:'bridge-xgw',container_name:'xgw-pilot'};
+  const target=state.router_target||{lan_interface:'bridge',container_bridge:'bridge-xgw',container_name:'xgw'};
   const validIP=s=>/^\d{1,3}(\.\d{1,3}){3}$/.test(s)&&s.split('.').every(x=>Number(x)<=255&&String(Number(x))===x);
   let containerIP='172.31.255.2',working=false,closed=false,step=0,epoch=0;
   let policyReport=null;
@@ -158,7 +155,7 @@ function bootstrapWizard(){
       if(first&&kind==='EMPTY'){bootstrap(2);return;}
       if(kind==='ACTIVE')throw Error('Gate уже включён. Сначала отключите XGW штатной командой, затем повторите проверку.');
       if(kind==='PARTIAL')throw Error('Найдены неполные правила. Не повторяйте установку, пока не устранён конфликт.');
-      if(kind==='BASE-MISSING')throw Error('Нет базового изолированного контура XGW-PILOT. Проверьте сеть контейнера и правила доступа.');
+      if(kind==='BASE-MISSING')throw Error('Нет базового изолированного контура XGW. Проверьте сеть контейнера и правила доступа.');
       throw Error('Установка не завершена. Снимите отчёт без повторной установки.');
     },{ip:!first&&!verifyOnly,extra:first?el('div',{class:'actions'},btn('Команда отключения',()=>textDialog('Отключение XGW',state.router_commands.disable),'danger')):el('div',{class:'actions'},btn(verifyOnly?'Вернуться к установке':'Только повторная проверка',()=>bootstrap(2,!verifyOnly)))});
   }
@@ -374,7 +371,7 @@ function reactivation(){
 function updates(){
   const root=$('updates'),r=updateResult;
   root.replaceChildren(reactivation(),panel('Версия XGW',el('div',{class:'workflow'},
-    fact('Установлено',(state.version||'0.9.0')+' Beta'),
+    fact('Установлено',(state.version||'0.9.1')+' Beta'),
     fact('Доступный выпуск',r?.available?(r.available+(r.beta?' Beta':'')):'—'),
     r?.error?el('p',{class:'error'},r.error):null,
     r?.checked&&!r.newer?el('p',{class:'muted'},'Более нового готового выпуска не найдено.'):null,
@@ -444,7 +441,7 @@ function renderTraffic(){
   root.replaceChildren(panel('Трафик LAN через XGW',el('div',{class:'workflow'},el('div',{class:'grid'},metric('↓ Приём',valid?speed(a.rate?.[1]):'—',collected(a)),metric('↑ Передача',valid?speed(a.rate?.[0]):'—',collected(a)),metric('За период',r.history_ok&&a.points.length?bytes(a.total[0]+a.total[1]):'—',historyNote)),
     trafficGraph(a,r.step,trafficPeriod),trafficTable(a,'client',r.labels),el('p',{class:'subtle'},'IPv4 TCP/UDP, попавшие в контейнер. Имена — из последнего снимка LAN. Не включает обход XGW на RouterOS; счётчики пакетов могут отличаться от полезной нагрузки.')),buttons),
     panel('Выходы Xray',el('div',{class:'workflow'},el('div',{class:'grid'},metric('Через прокси',r.history_ok&&b.points.length?bytes(group('proxy')):'—',collected(b)),metric('Прямой выход',r.history_ok&&b.points.length?bytes(group('direct')):'—','Через Xray, без прокси'),metric('Блокировка',r.history_ok&&b.points.length?bytes(group('block')):'—','Учтённые Xray байты, не число блокировок')),
-    trafficGraph(b,r.step,trafficPeriod),trafficTable(b,'outbound',r.labels),el('p',{class:'subtle'},'Счётчики полезной нагрузки Xray, включая служебные проверки. Не суммируйте их с трафиком LAN.'),b.status==='unavailable'?el('p',{class:'notice warn'},'Нет счётчиков Xray. Примените конфигурацию Xray из версии 0.9.0 и проверьте готовность.'):null)));
+    trafficGraph(b,r.step,trafficPeriod),trafficTable(b,'outbound',r.labels),el('p',{class:'subtle'},'Счётчики полезной нагрузки Xray, включая служебные проверки. Не суммируйте их с трафиком LAN.'),b.status==='unavailable'?el('div',{class:'notice warn action-notice'},el('div',{},el('strong',{},'Нет счётчиков Xray'),el('p',{},'Примените актуальную конфигурацию Xray и проверьте готовность.')),btn('Применить Xray',()=>build('xray'),'primary',state.job.state==='building'||!!state.router_transaction)):null)));
 }
 
 async function revealSource(s,edit=false){
@@ -730,7 +727,7 @@ function switchTab(k){if(tab==='servers'&&k!=='servers'){/* Settings are explici
 $('nav').addEventListener('click',e=>{let b=e.target.closest('button[data-tab]');if(b)switchTab(b.dataset.tab)});
 $('reload').addEventListener('click',()=>operation(()=>Promise.resolve(),'Статус обновлён'));
 $('build-top').addEventListener('click',build);
-$('page-action').addEventListener('click',()=>{if(tab==='access')passwordDialog();else if(tab==='updates')checkUpdates()});
+$('page-action').addEventListener('click',()=>{if(tab==='updates')checkUpdates()});
 $('logout').addEventListener('click',async()=>{try{await api('/api/logout',{})}catch{}draft=null;dirty=false;trafficData=null;updateResult=null;login()});
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/login',{password:$('password').value});$('password').value='';csrf=r.csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch(e){$('password').value='';login(e.message)}});
 (async()=>{try{csrf=(await api('/api/session')).csrf;$('login').hidden=true;$('app').hidden=false;await load(true);maybeStartWizard()}catch{login()}})();

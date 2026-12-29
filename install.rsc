@@ -1,9 +1,12 @@
-# XGW 0.9.0 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
-# Automatic discovery; place install.rsc and matching TAR in the same folder.
+# XGW 0.9.1 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
+# Automatic discovery; use a matching offline TAR beside install.rsc or pull the versioned GHCR image.
 {
   # Empty settings enable automatic discovery.
   # Manual overrides are available for custom configurations.
   :local xgwUSB ""
+  :local xgwSource "auto"
+  :local xgwRepository "pterodaktil02/xgw"
+  :local xgwVersion "0.9.1"
   :local xgwLAN ""
   :local xgwRouterIP ""
   :local xgwAllow ""
@@ -11,31 +14,42 @@
   :local xgwPort 0
   :local xgwCheckOnly false
   :local xgwTar ""
-  :local xgwSuffix "/xgw-0.9.0-arm64.tar"
+  :local xgwSuffix ("/xgw-" . $xgwVersion . "-arm64.tar")
 
   :onerror xgwError in={
     :if ([/system resource get architecture-name] != "arm64") do={ :error "ARM64 required" }
     :if ([/system device-mode get container] != true) do={ :error "Container device-mode required" }
 
-    # Discover matching release on a mounted ext4 disk.
-    :local xgwMatches 0
+    :if (($xgwSource != "auto") && ($xgwSource != "usb") && ($xgwSource != "registry")) do={ :error "Use auto, usb or registry" }
+    :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Set an explicit release version" }
+    :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Invalid GitHub owner/repository" }
+
+    # Discover writable storage independently of the offline TAR.
+    :local xgwDiskCount 0
     :local xgwDisk ""
+    :local xgwMatches 0
+    :local xgwTarDisk ""
     :foreach d in=[/disk find where fs=ext4 and mount-read-only=no] do={
       :local mountName [:tostr [/disk get $d mount-point]]
       :if (([:len $mountName] > 0) && (($xgwUSB = "") || ($xgwUSB = $mountName))) do={
         :if ([:len [/file find where name=$mountName and type="disk"]] = 1) do={
-          :foreach f in=[/file find] do={
-            :local n [:tostr [/file get $f name]]
-            :if ([:pick $n 0 ([:len $mountName] + 1)] = ($mountName . "/")) do={
-              :if ([:len $n] >= [:len $xgwSuffix]) do={
-                :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
-                  :local folder [:pick $n 0 ([:len $n] - [:len $xgwSuffix])]
-                  :local installer ($folder . "/install.rsc")
-                  :if ([:len [/file find where name=$installer]] = 1) do={
-                    :set xgwTar $n
-                    :set xgwDisk $mountName
-                    :set xgwMatches ($xgwMatches + 1)
-                    :put ("XGW-TAR-CANDIDATE|" . $n)
+          :set xgwDisk $mountName
+          :set xgwDiskCount ($xgwDiskCount + 1)
+          :put ("XGW-DISK-CANDIDATE|" . $mountName)
+          :if ($xgwSource != "registry") do={
+            :foreach f in=[/file find] do={
+              :local n [:tostr [/file get $f name]]
+              :if ([:pick $n 0 ([:len $mountName] + 1)] = ($mountName . "/")) do={
+                :if ([:len $n] >= [:len $xgwSuffix]) do={
+                  :if ([:pick $n ([:len $n] - [:len $xgwSuffix]) [:len $n]] = $xgwSuffix) do={
+                    :local folder [:pick $n 0 ([:len $n] - [:len $xgwSuffix])]
+                    :local installer ($folder . "/install.rsc")
+                    :if ([:len [/file find where name=$installer]] = 1) do={
+                      :set xgwTar $n
+                      :set xgwTarDisk $mountName
+                      :set xgwMatches ($xgwMatches + 1)
+                      :put ("XGW-TAR-CANDIDATE|" . $n)
+                    }
                   }
                 }
               }
@@ -45,10 +59,18 @@
       }
     }
 
-    :if ($xgwMatches != 1) do={ :error "Expected exactly one matching ARM64 TAR beside install.rsc on mounted ext4 storage" }
-    :set xgwUSB $xgwDisk
-    :local xgwBase ($xgwUSB . "/xgw-pilot")
-    :local xgwRoot ($xgwBase . "/root-v090")
+    :if (($xgwMatches > 1) || (($xgwSource = "usb") && ($xgwMatches != 1))) do={ :error "Expected exactly one matching ARM64 TAR beside install.rsc on mounted ext4 storage" }
+    :if ($xgwMatches = 1) do={
+      :set xgwSource "usb"
+      :set xgwUSB $xgwTarDisk
+    } else={
+      :if ($xgwDiskCount != 1) do={ :error "Expected exactly one writable mounted ext4 disk; set xgwUSB manually" }
+      :set xgwSource "registry"
+      :set xgwUSB $xgwDisk
+    }
+    :local xgwImage ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)
+    :local xgwBase ($xgwUSB . "/xgw")
+    :local xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
 
     # Discover WAN role from existing interface lists.
     :if ($xgwWAN = "") do={ :set xgwWAN "WAN" }
@@ -154,7 +176,7 @@
 
     :if ([:len [/ip firewall filter find where action=fasttrack-connection and disabled=no]] > 0) do={ :error "Disable FastTrack or exclude XGW flows before installation" }
     :if ([:len [/file find where name=$xgwBase]] > 0) do={ :error "XGW directory exists; use update.rsc or inspect old installation" }
-    :if (([:len [/container find where name~"^xgw-"]] + [:len [/interface find where name="bridge-xgw" or name="veth-xgw"]] + [:len [/container mounts find where list="XGW"]] + [:len [/container envs find where list="XGW"]] + [:len [/routing table find where name="to-xgw"]] + [:len [/ip firewall filter find where comment~"^XGW"]] + [:len [/ip firewall mangle find where comment~"^XGW" or chain="xgw-test"]] + [:len [/ip firewall nat find where comment~"^XGW"]] + [:len [/ip firewall address-list find where list="XGW-MGMT"]] + [:len [/system scheduler find where name~"^XGW"]] + [:len [/system script find where name~"^XGW"]]) > 0) do={ :error "Existing or partial XGW installation; inspect first" }
+    :if (([:len [/container find where name="xgw" or name~"^xgw-"]] + [:len [/interface find where name="bridge-xgw" or name="veth-xgw"]] + [:len [/container mounts find where list="XGW"]] + [:len [/container envs find where list="XGW"]] + [:len [/routing table find where name="to-xgw"]] + [:len [/ip firewall filter find where comment~"^XGW"]] + [:len [/ip firewall mangle find where comment~"^XGW" or chain="xgw-lan"]] + [:len [/ip firewall nat find where comment~"^XGW"]] + [:len [/ip firewall address-list find where list="XGW-MGMT"]] + [:len [/system scheduler find where name~"^XGW"]] + [:len [/system script find where name~"^XGW"]]) > 0) do={ :error "Existing or partial XGW installation; inspect first" }
     :foreach a in=[/ip address find] do={
       :local net [/ip address get $a address]
       :local addr [/ip address get $a network]
@@ -174,7 +196,8 @@
     :put ("XGW: Router IP = " . $xgwRouterIP)
     :put ("XGW: Management = " . $xgwAllow)
     :put ("XGW-USB|" . $xgwUSB)
-    :put ("XGW-TAR|" . $xgwTar)
+    :put ("XGW-INSTALL-SOURCE|" . $xgwSource)
+    :if ($xgwSource = "usb") do={ :put ("XGW-TAR|" . $xgwTar) } else={ :put ("XGW-INSTALL-IMAGE|" . $xgwImage) }
     :put ("XGW-LAN|" . $xgwLAN)
     :put ("XGW-IP|" . $xgwRouterIP)
     :put ("XGW-ALLOW|" . $xgwAllow)
@@ -193,9 +216,9 @@
     /file set [find where name=$xgwConfig] contents="{\"log\":{\"loglevel\":\"warning\",\"access\":\"none\"},\"inbounds\":[{\"tag\":\"probe-socks\",\"listen\":\"127.0.0.1\",\"port\":1080,\"protocol\":\"socks\",\"settings\":{\"auth\":\"noauth\",\"udp\":false}},{\"tag\":\"lan-tproxy\",\"listen\":\"0.0.0.0\",\"port\":12345,\"protocol\":\"tunnel\",\"settings\":{\"allowedNetwork\":\"tcp,udp\",\"followRedirect\":true},\"streamSettings\":{\"sockopt\":{\"tproxy\":\"tproxy\"}}}],\"outbounds\":[{\"tag\":\"block\",\"protocol\":\"blackhole\"}]}"
     :local xgwSettings ($xgwBase . "/config/router-settings.json")
     /file add name=$xgwSettings type=file
-    /file set [find where name=$xgwSettings] contents=("{\"lan_interface\":\"" . $xgwLAN . "\",\"container_bridge\":\"bridge-xgw\",\"container_name\":\"xgw-pilot\"}")
-    /interface bridge add name=bridge-xgw comment="XGW-PILOT container bridge"
-    /ip address add address=172.31.255.1/30 interface=bridge-xgw comment="XGW-PILOT gateway"
+    /file set [find where name=$xgwSettings] contents=("{\"lan_interface\":\"" . $xgwLAN . "\",\"container_bridge\":\"bridge-xgw\",\"container_name\":\"xgw\"}")
+    /interface bridge add name=bridge-xgw comment="XGW container bridge"
+    /ip address add address=172.31.255.1/30 interface=bridge-xgw comment="XGW gateway"
     /interface veth add name=veth-xgw address=172.31.255.2/30 gateway=172.31.255.1
     /interface bridge port add bridge=bridge-xgw interface=veth-xgw
     :foreach net in=$xgwNets do={ /ip firewall address-list add list=XGW-MGMT address=$net comment="XGW-PANEL admin" }
@@ -203,19 +226,19 @@
     :local oldF [/ip firewall filter find]
     :local oldM [/ip firewall mangle find]
     :local oldN [/ip firewall nat find]
-    /ip firewall filter add chain=input action=drop in-interface=bridge-xgw comment="XGW-PILOT input drop"
+    /ip firewall filter add chain=input action=drop in-interface=bridge-xgw comment="XGW input drop"
     /ip firewall filter add chain=forward action=drop in-interface-list=$xgwWAN out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop"
-    /ip firewall filter add chain=forward action=accept connection-state=new,established,related src-address=172.31.255.2 in-interface=bridge-xgw out-interface-list=$xgwWAN comment="XGW-PILOT WAN allow"
-    /ip firewall filter add chain=forward action=accept connection-state=established,related dst-address=172.31.255.2 in-interface-list=$xgwWAN out-interface=bridge-xgw comment="XGW-PILOT WAN return"
+    /ip firewall filter add chain=forward action=accept connection-state=new,established,related src-address=172.31.255.2 in-interface=bridge-xgw out-interface-list=$xgwWAN comment="XGW WAN allow"
+    /ip firewall filter add chain=forward action=accept connection-state=established,related dst-address=172.31.255.2 in-interface-list=$xgwWAN out-interface=bridge-xgw comment="XGW WAN return"
     /ip firewall filter add chain=forward action=accept connection-state=established,related connection-nat-state=dstnat protocol=tcp src-port=8443 src-address=172.31.255.2 dst-address-list=XGW-MGMT in-interface=bridge-xgw out-interface-list=$xgwNotWAN comment="XGW-PANEL management return"
-    /ip firewall filter add chain=forward action=drop in-interface=bridge-xgw comment="XGW-PILOT forward drop"
+    /ip firewall filter add chain=forward action=drop in-interface=bridge-xgw comment="XGW forward drop"
     /ip firewall filter add chain=forward action=accept connection-state=new,established,related connection-nat-state=dstnat protocol=tcp dst-port=8443 dst-address=172.31.255.2 src-address-list=XGW-MGMT in-interface-list=$xgwNotWAN out-interface=bridge-xgw comment="XGW-PANEL management inbound"
-    /ip firewall filter add chain=forward action=drop out-interface=bridge-xgw comment="XGW-PILOT inbound drop"
-    /ip firewall mangle add chain=prerouting action=accept in-interface=bridge-xgw comment="XGW-PILOT bypass PBR"
-    /ip firewall mangle add chain=prerouting action=accept in-interface=$xgwLAN dst-address=172.31.255.2 comment="XGW-PILOT panel bypass PBR"
+    /ip firewall filter add chain=forward action=drop out-interface=bridge-xgw comment="XGW inbound drop"
+    /ip firewall mangle add chain=prerouting action=accept in-interface=bridge-xgw comment="XGW bypass PBR"
+    /ip firewall mangle add chain=prerouting action=accept in-interface=$xgwLAN dst-address=172.31.255.2 comment="XGW panel bypass PBR"
     /ip firewall mangle add chain=prerouting action=accept in-interface-list=$xgwNotWAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort comment="XGW-PANEL management PBR bypass"
     /ip firewall nat add chain=dstnat action=dst-nat in-interface-list=$xgwNotWAN src-address-list=XGW-MGMT dst-address=$xgwRouterIP protocol=tcp dst-port=$xgwPort to-addresses=172.31.255.2 to-ports=8443 comment="XGW-PANEL LAN HTTPS"
-    /ip firewall nat add chain=srcnat action=masquerade src-address=172.31.255.2 out-interface-list=$xgwWAN comment="XGW-PILOT WAN NAT"
+    /ip firewall nat add chain=srcnat action=masquerade src-address=172.31.255.2 out-interface-list=$xgwWAN comment="XGW WAN NAT"
     :if ([:len $oldF] > 0) do={ :foreach r in=[/ip firewall filter find where comment~"^XGW"] do={ /ip firewall filter move $r [:pick $oldF 0] } }
     :if ([:len $oldM] > 0) do={ :foreach r in=[/ip firewall mangle find where comment~"^XGW"] do={ /ip firewall mangle move $r [:pick $oldM 0] } }
     :if ([:len $oldN] > 0) do={ :foreach r in=[/ip firewall nat find where comment~"^XGW"] do={ /ip firewall nat move $r [:pick $oldN 0] } }
@@ -228,11 +251,19 @@
     /container envs add list=XGW key=XGW_WEB_ALLOW value=$xgwAllow
     /container envs add list=XGW key=XGW_WEB_CERT_IP value=$xgwRouterIP
     /container envs add list=XGW key=XGW_INSTALL_BOOTSTRAP value=yes
-    /container add name=xgw-pilot file=$xgwTar interface=veth-xgw root-dir=$xgwRoot mountlists=XGW envlists=XGW dns=1.1.1.1,9.9.9.9 logging=yes start-on-boot=no restart-policy=no
-    :local ct [/container find where name="xgw-pilot"]
+    :if ($xgwSource = "registry") do={
+      :put ("XGW: downloading " . $xgwImage)
+      /container add name=xgw remote-image=$xgwImage check-certificate=yes interface=veth-xgw root-dir=$xgwRoot mountlists=XGW envlists=XGW dns=1.1.1.1,9.9.9.9 logging=yes start-on-boot=no restart-policy=no
+    } else={
+      /container add name=xgw file=$xgwTar interface=veth-xgw root-dir=$xgwRoot mountlists=XGW envlists=XGW dns=1.1.1.1,9.9.9.9 logging=yes start-on-boot=no restart-policy=no
+    }
+    :local ct [/container find where name="xgw"]
+    :if ([:len $ct] != 1) do={ :error "XGW container was not created" }
     :local wait 0
     :while (($wait < 180) && ([/container get $ct stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
     :if ([/container get $ct stopped] != true) do={ :error "Extraction timeout; inspect /container print" }
+    :local tag [:tostr [/container get $ct tag]]
+    :if (($tag != $xgwVersion) && ([:pick $tag ([:len $tag] - [:len $xgwVersion] - 1) [:len $tag]] != (":" . $xgwVersion))) do={ :error "Unexpected image tag; container not started" }
     /container start $ct
     :local handoff ($xgwBase . "/state/web/install-password.txt")
     :set wait 0

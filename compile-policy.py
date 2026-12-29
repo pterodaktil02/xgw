@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile a private Xray candidate and a reviewable RSC for the existing pilot."""
+"""Compile a private Xray candidate and a reviewable RSC for the existing XGW deployment."""
 import argparse
 import importlib.util
 import json
@@ -59,7 +59,7 @@ def main():
         if rsc:
             print('RouterOS update generated. NOT applied. Verify Xray candidate before any router changes.')
         else:
-            print('No RouterOS changes compared to the supplied confirmed generation (or initial pilot).')
+            print('No RouterOS changes compared to the supplied confirmed generation (or initial deployment).')
         for note in plan['notes']:
             print(note)
     except (gen.Invalid, SubscriptionError) as e:

@@ -5,14 +5,14 @@
   :local xgwSource "auto"
   :local xgwCheckOnly false
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.9.0"
+  :local xgwVersion "0.9.1"
   # Default auto: prefer matching TAR beside update.rsc; otherwise use registry.
   :local xgwBase ""
   :local xgwTar ""
   :local xgwSuffix ("/xgw-" . $xgwVersion . "-arm64.tar")
   :local xgwRoot ""
-  :local xgwNext ("xgw-pilot-next-v" . $xgwVersion)
-  :local xgwPrev ("xgw-pilot-prev-v" . $xgwVersion)
+  :local xgwNext ("xgw-next-v" . $xgwVersion)
+  :local xgwPrev ("xgw-prev-v" . $xgwVersion)
   :local old ""
   :local next ""
   :local swap false
@@ -50,8 +50,8 @@
       :if (($xgwMatches > 1) || (($xgwSource = "usb") && ($xgwMatches != 1))) do={ :error "Expected exactly one matching ARM64 TAR beside update.rsc" }
       :if ($xgwMatches = 1) do={ :set xgwSource "usb" } else={ :set xgwSource "registry" }
     }
-    :set old [/container find where name="xgw-pilot"]
-    :if ([:len $old] != 1) do={ :error "Expected a single xgw-pilot container" }
+    :set old [/container find where name="xgw"]
+    :if ([:len $old] != 1) do={ :error "Expected a single xgw container; 0.9.0 and older require clean installation" }
     :local oldTag [:tostr [/container get $old tag]]
     :if (($oldTag = $xgwVersion) || ([:pick $oldTag ([:len $oldTag] - [:len $xgwVersion] - 1) [:len $oldTag]] = (":" . $xgwVersion))) do={ :error "Requested version already installed" }
     :if ([/container get $old running] != true) do={ :error "Current container must be running" }
@@ -96,8 +96,8 @@
     :set xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
     :local absRoot ("/" . $xgwRoot)
     :if (([:len [/container find where name=$xgwNext or name=$xgwPrev or root-dir=$xgwRoot or root-dir=$absRoot]] + [:len [/file find where name=$xgwRoot]]) > 0) do={ :error "Upgrade target already exists; inspect first" }
-    :local gate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]
-    :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
+    :local gate [/ip firewall mangle find where comment="XGW-LAN gate" and chain=prerouting and action=jump and jump-target=xgw-lan]
+    :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-LAN gate" or jump-target="xgw-lan"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
     :put ("XGW-UPDATE-FROM|" . $oldTag)
     :put ("XGW-UPDATE-TO|" . $xgwVersion)
     :put ("XGW-UPDATE-SOURCE|" . $xgwSource)
@@ -127,11 +127,11 @@
     :for xgwTry from=1 to=3 do={
       :if (!$xgwClean) do={
         :onerror xgwCleanError in={
-          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
           :foreach xgwID in=$xgwPending do={
             :do { /ip firewall connection remove $xgwID } on-error={}
           }
-          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
           :if ([:len $xgwPending] = 0) do={ :set xgwClean true }
         } do={}
         :if (!$xgwClean) do={ :delay 200ms }
@@ -148,7 +148,7 @@
     :local stale [/file find where name=($statePath . "/web/router-observed.json")]
     :if ([:len $stale] = 1) do={ /file remove $stale }
     /container set $old name=$xgwPrev
-    /container set $next name=xgw-pilot
+    /container set $next name=xgw
     /container start $next
     :set wait 0
     :while (($wait < 60) && ([/container get $next running] != true)) do={ :delay 2s; :set wait ($wait + 1) }
@@ -171,7 +171,7 @@
           :if ([/container get $next stopped] != true) do={ :error "New container not stopped; manual recovery required" }
           /container set $next name=$xgwNext
         }
-        /container set $old name=xgw-pilot start-on-boot=$oldBoot
+        /container set $old name=xgw start-on-boot=$oldBoot
         :if ([/container get $old stopped] = true) do={ /container start $old }
         :put "XGW-ROLLBACK-REQUESTED; verify old core, gate is disabled"
       } do={ :put ("XGW-ROLLBACK-ERROR|" . $rollbackError) }

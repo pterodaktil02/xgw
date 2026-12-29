@@ -13,7 +13,7 @@ class E{
 }
 function collect(n,p){if(!(n instanceof E))return [];return [...(p(n)?[n]:[]),...n.children.flatMap(c=>collect(c,p))]}
 let modal,requested=[],server={
-  mode:'tproxy',confirmed:null,router_transaction:null,router_target:{lan_interface:'bridge',container_bridge:'bridge-xgw',container_name:'xgw-pilot'},
+  mode:'tproxy',confirmed:null,router_transaction:null,router_target:{lan_interface:'bridge',container_bridge:'bridge-xgw',container_name:'xgw'},
   router_commands:{bootstrap_check:'read only',bootstrap:'install __XGW_IP__',bootstrap_verify:'verify',disable:'disable'},
   policy:{service:{mode:'off',clients:[]},local_bypass:[],profiles:[]},
   sources:[{name:'test',type:'HTTPS',cached:true,selected_count:2,nodes:[]}],geo:{core_ready:true},job:{state:'ready'},

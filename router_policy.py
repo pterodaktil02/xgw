@@ -1,5 +1,5 @@
 """Conservative RouterOS offload for explicitly configured targets.
-No router credentials, no API calls. Only the exact XGW-TEST gate and an
+No router credentials, no API calls. Only the exact XGW-LAN gate and an
 owned sub-rule/list are touched. Gate stays disabled during configuration.
 """
 import hashlib
@@ -8,7 +8,7 @@ import json
 import re
 from policy_model import collapse, effective_profile, local_networks, network, validate_policy, service_settings, service_scope
 
-PILOT_CLIENT = '192.168.88.10'
+EXAMPLE_CLIENT = '192.168.88.10'
 
 
 def digest(value):
@@ -31,8 +31,8 @@ def render_target(text, target=None):
     if target is None: return text
     t=router_settings(target)
     # Replace only specific literal selectors in our templates, never user data.
-    pattern=r'(?P<key>(?:in-interface|out-interface|interface|name)=)(?P<value>"bridge"|"xgw-pilot"|bridge-xgw|bridge)(?![A-Za-z0-9_.-])'
-    mapping={'bridge':t['lan_interface'],'bridge-xgw':t['container_bridge'],'xgw-pilot':t['container_name']}
+    pattern=r'(?P<key>(?:in-interface|out-interface|interface|name)=)(?P<value>"bridge"|"xgw"|bridge-xgw|bridge)(?![A-Za-z0-9_.-])'
+    mapping={'bridge':t['lan_interface'],'bridge-xgw':t['container_bridge'],'xgw':t['container_name']}
     return re.sub(pattern, lambda m:m['key']+'"'+mapping[m['value'].strip('"')]+'"',text)
 
 
@@ -47,8 +47,8 @@ def configured_plan(policy,target,max_offload=12000):
     return p
 
 
-def make_plan(policy, client=PILOT_CLIENT, max_offload=12000):
-    if client != PILOT_CLIENT:
+def make_plan(policy, client=EXAMPLE_CLIENT, max_offload=12000):
+    if client != EXAMPLE_CLIENT:
         raise ValueError('Legacy plan target mismatch; use explicit router settings')
     if type(max_offload) is not int or not 1 <= max_offload <= 20000:
         raise ValueError('max-offload must be 1..20000')
@@ -59,7 +59,7 @@ def make_plan(policy, client=PILOT_CLIENT, max_offload=12000):
         local_cidrs=collapse([network(v) for v in local_networks(policy) if network(v).version==4])
         if len(local_cidrs)>max_offload: raise ValueError('local exceptions exceed offload limit')
         # Public direct rules are not offloaded across clients with potentially different profiles.
-        return {'schema':4,'target':'rb5009-existing-pilot','client':client,'profile':'multiple',
+        return {'schema':4,'target':'rb5009-example','client':client,'profile':'multiple',
                 'policy_sha256':digest(policy),'geoip_sha256':None,'local_networks':local_cidrs,'direct_networks':[],
                 'service':service,'scope':scope,'generation':generation(local_cidrs,[],scope),
                 'notes':['Only local IPv4 bypass is offloaded; individual public routing stays inside Xray.',
@@ -78,7 +78,7 @@ def make_plan(policy, client=PILOT_CLIENT, max_offload=12000):
         raise ValueError('local exceptions exceed offload limit')
     if len(leading) == len(rules) and default == 'direct':
         nets = [network('0.0.0.0/0')]
-        notes.append('All outcomes direct: bypass all IPv4 for this pilot client.')
+        notes.append('All outcomes direct: bypass all IPv4 for this example client.')
     else:
         for i, rule in leading:
             if set(rule) != {'ip', 'out'}:
@@ -108,21 +108,21 @@ def make_plan(policy, client=PILOT_CLIENT, max_offload=12000):
         if len(leading) != len(rules):
             notes.append(f'Rule {len(leading)+1} and later: kept in Xray to preserve first-match order.')
     local_cidrs, direct_cidrs = collapse(local), collapse(nets)
-    return {'schema':3, 'target':'rb5009-existing-pilot', 'client':client,
+    return {'schema':3, 'target':'rb5009-example', 'client':client,
             'profile':name, 'policy_sha256':digest(policy), 'geoip_sha256':None,
             'local_networks':local_cidrs, 'direct_networks':direct_cidrs,
             'generation':generation(local_cidrs, direct_cidrs), 'notes':notes}
 
 
 def generation(local, direct, scope=None, target=None):
-    data={'client':PILOT_CLIENT,'local_networks':local,'direct_networks':direct}
+    data={'client':EXAMPLE_CLIENT,'local_networks':local,'direct_networks':direct}
     if scope is not None: data['scope']=scope
     if target is not None: data.update(client='0.0.0.0',router=router_settings(target))
     return digest(data)[:16]
 
 
 def empty_plan():
-    return {'schema':2,'target':'rb5009-existing-pilot','client':PILOT_CLIENT,
+    return {'schema':2,'target':'rb5009-example','client':EXAMPLE_CLIENT,
             'local_networks':[], 'direct_networks':[], 'generation':generation([],[])}
 
 
@@ -134,8 +134,8 @@ def validate_plan(plan):
         target=router_settings(plan.get('router'))
         if plan.get('client')!='0.0.0.0' or plan.get('target')!='xgw-configured':
             raise ValueError('invalid configured target')
-    elif plan.get('client')!=PILOT_CLIENT or plan.get('target')!='rb5009-existing-pilot':
-        raise ValueError('previous plan does not match the existing pilot')
+    elif plan.get('client')!=EXAMPLE_CLIENT or plan.get('target')!='rb5009-example':
+        raise ValueError('previous plan does not match the existing XGW deployment')
     for key in ('local_networks','direct_networks'):
         raw = plan.get(key)
         if not isinstance(raw, list) or len(raw)>20000 or collapse([network(v, ipv4=True) for v in raw]) != raw:
@@ -155,8 +155,8 @@ def validate_plan(plan):
 def preamble():
     # Use exact matches, not a heuristic based on numeric print indices.
     return ['{',
-            '  :local xgwGate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test and in-interface=bridge]',
-            '  :if ([:len $xgwGate] != 1) do={ :error "XGW: expected existing pilot gate" }']
+            '  :local xgwGate [/ip firewall mangle find where comment="XGW-LAN gate" and chain=prerouting and action=jump and jump-target=xgw-lan and in-interface=bridge]',
+            '  :if ([:len $xgwGate] != 1) do={ :error "XGW: expected existing XGW deployment gate" }']
 
 
 def prepare_rsc():
@@ -167,18 +167,18 @@ def prepare_rsc():
         '  :for xgwTry from=1 to=3 do={',
         '    :if (!$xgwClean) do={',
         '      :onerror xgwCleanError in={',
-        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]',
         '        :foreach xgwID in=$xgwPending do={',
         '          :do { /ip firewall connection remove $xgwID } on-error={}',
         '        }',
-        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]',
         '        :if ([:len $xgwPending] = 0) do={ :set xgwClean true }',
         '      } do={}',
         '      :if (!$xgwClean) do={ :delay 200ms }',
         '    }',
         '  }',
         '  :if (!$xgwClean) do={ :error "XGW: conntrack cleanup incomplete; gate disabled" }',
-        '  :log warning "XGW: pilot diversion disabled for policy update"', '}', ''])
+        '  :log warning "XGW: LAN diversion disabled for policy update"', '}', ''])
 
 
 def names_for(kind, nets):
@@ -213,11 +213,11 @@ def list_lines(kind, nets):
 def apply_rsc(plan, update_scope=False):
     validate_plan(plan)
     lines = preamble() + [
-        '  :if ([/ip firewall mangle get $xgwGate disabled] != true) do={ :error "XGW: disable pilot gate first" }',
-        '  :local xgwAnchor [/ip firewall mangle find where chain=xgw-test and action=mark-connection and protocol=tcp and new-connection-mark=xgw-test]',
+        '  :if ([/ip firewall mangle get $xgwGate disabled] != true) do={ :error "XGW: disable LAN gate first" }',
+        '  :local xgwAnchor [/ip firewall mangle find where chain=xgw-lan and action=mark-connection and protocol=tcp and new-connection-mark=xgw-lan]',
         '  :if ([:len $xgwAnchor] != 1) do={ :error "XGW: expected TCP mark anchor" }',
-        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-test and action=accept and dst-address-list=XGW-LOCAL]',
-        '  :if ([:len $xgwLegacy] != 1) do={ :error "XGW: expected existing pilot local rule" }',
+        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-lan and action=accept and dst-address-list=XGW-LOCAL]',
+        '  :if ([:len $xgwLegacy] != 1) do={ :error "XGW: expected existing XGW deployment local rule" }',
         '  :local xgwList ""', '  :local xgwMatched 0', '  :local xgwRule',
     ]
     update_scope=update_scope or plan['schema']>=4
@@ -233,7 +233,7 @@ def apply_rsc(plan, update_scope=False):
         lines += [f'  :set xgwRule [/ip firewall mangle find where comment="{comment}"]',
             '  :if ([:len $xgwRule] > 1) do={ :error "XGW: duplicate owned rule" }',
             '  :if ([:len $xgwRule] = 1) do={',
-            '    :if (([/ip firewall mangle get $xgwRule chain] != "xgw-test") || ([/ip firewall mangle get $xgwRule action] != "accept")) do={ :error "XGW: conflicting owned rule" }',
+            '    :if (([/ip firewall mangle get $xgwRule chain] != "xgw-lan") || ([/ip firewall mangle get $xgwRule action] != "accept")) do={ :error "XGW: conflicting owned rule" }',
             '  }']
     # Stage lists first, while gate is disabled. Switching three owned rules is
     # safe because traffic cannot enter the chain during manual application.
@@ -250,7 +250,7 @@ def apply_rsc(plan, update_scope=False):
         protocol = ' protocol='+proto if proto else ''
         lines += [f'  :set xgwList "{listname}"',
                   '  :if ([:len $xgwRule] = 0) do={',
-                  f'    /ip firewall mangle add chain=xgw-test action=accept{protocol} dst-address-list=$xgwList comment="{comment}" place-before=$xgwAnchor',
+                  f'    /ip firewall mangle add chain=xgw-lan action=accept{protocol} dst-address-list=$xgwList comment="{comment}" place-before=$xgwAnchor',
                   '  } else={',
                   f'    /ip firewall mangle set $xgwRule{protocol} dst-address-list=$xgwList disabled=no',
                   '    /ip firewall mangle move $xgwRule destination=$xgwAnchor',
@@ -260,17 +260,17 @@ def apply_rsc(plan, update_scope=False):
     lines += ['  /ip firewall mangle ' + ('disable' if plan['schema']>=3 else 'enable') + ' $xgwLegacy']
     if update_scope:
         lines += scope_lines(plan)
-    lines += ['  :log info "XGW: policy installed; pilot gate remains disabled"', '}', '']
+    lines += ['  :log info "XGW: policy installed; LAN gate remains disabled"', '}', '']
     return '\n'.join(lines)
 
 
 def filter_anchors():
     # Only widen the existing marked-client/return path, never WAN access.
     return [
-        '  :local xgwClient [/ip firewall filter find where comment="XGW-TEST client" and chain=forward and action=accept and in-interface=bridge and out-interface=bridge-xgw and connection-mark=xgw-test]',
-        '  :local xgwReturn [/ip firewall filter find where comment="XGW-TEST return" and chain=forward and action=accept and in-interface=bridge-xgw and out-interface=bridge and connection-mark=xgw-test]',
-        '  :local xgwTLS [/ip firewall filter find where comment="XGW-TEST preserve TLS block" and chain=forward and action=drop and in-interface=bridge and out-interface=bridge-xgw and protocol=tcp and dst-port=443]',
-        '  :if (([:len $xgwClient] != 1) || ([:len $xgwReturn] != 1) || ([:len $xgwTLS] != 1)) do={ :error "XGW: expected existing pilot filter anchors" }',
+        '  :local xgwClient [/ip firewall filter find where comment="XGW-LAN client" and chain=forward and action=accept and in-interface=bridge and out-interface=bridge-xgw and connection-mark=xgw-lan]',
+        '  :local xgwReturn [/ip firewall filter find where comment="XGW-LAN return" and chain=forward and action=accept and in-interface=bridge-xgw and out-interface=bridge and connection-mark=xgw-lan]',
+        '  :local xgwTLS [/ip firewall filter find where comment="XGW-LAN preserve TLS block" and chain=forward and action=drop and in-interface=bridge and out-interface=bridge-xgw and protocol=tcp and dst-port=443]',
+        '  :if (([:len $xgwClient] != 1) || ([:len $xgwReturn] != 1) || ([:len $xgwTLS] != 1)) do={ :error "XGW: expected existing XGW deployment filter anchors" }',
     ]
 
 def scope_match(plan):
@@ -305,8 +305,8 @@ def enable_rsc(plan):
     if not enabled_plan(plan):raise ValueError('no enabled clients')
     address,matcher,_,_=scope_match(plan)
     lines=preamble()+filter_anchors()+[
-        '  :local xgwContainer [/container find where name="xgw-pilot"]',
-        '  :if ([:len $xgwContainer] != 1) do={ :error "XGW: expected running pilot container" }',
+        '  :local xgwContainer [/container find where name="xgw"]',
+        '  :if ([:len $xgwContainer] != 1) do={ :error "XGW: expected running XGW container" }',
         '  :if ([/container get $xgwContainer running] != true) do={ :error "XGW: container not running" }',
         # Validate source lists rather than enabling a gate for a different scope.
         f'  :if ([:tostr [/ip firewall mangle get $xgwGate src-address-list]] != "{matcher}") do={{ :error "XGW: gate scope mismatch" }}',
@@ -322,14 +322,14 @@ def enable_rsc(plan):
         checks.append(f'  :if (({value} != "0.0.0.0/0") && ({value} != "")) do={{ :error "XGW: address scope mismatch" }}')
     checks += [
         f'  :if ([:tostr [/ip firewall filter get $xgwTLS src-address-list]] != "{matcher}") do={{ :error "XGW: TLS scope mismatch" }}',
-        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-test and action=accept and dst-address-list=XGW-LOCAL]',
+        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-lan and action=accept and dst-address-list=XGW-LOCAL]',
         '  :if ([:len $xgwLegacy] != 1) do={ :error "XGW: expected legacy local rule" }',
         '  :if ([/ip firewall mangle get $xgwLegacy disabled] != true) do={ :error "XGW: legacy local rule still enabled" }',
     ]
     checks += ['  :local xgwCheck']
     for kind,proto,nets in (('local','',plan['local_networks']),('direct','tcp',[]),('direct','udp',[])):
         comment='XGW-POLICY '+kind+(' '+proto if proto else '')
-        checks.append(f'  :set xgwCheck [/ip firewall mangle find where comment="{comment}" and chain=xgw-test and action=accept]')
+        checks.append(f'  :set xgwCheck [/ip firewall mangle find where comment="{comment}" and chain=xgw-lan and action=accept]')
         # The local rule is optional if the list is explicitly empty.
         if nets:
             checks += [
@@ -364,7 +364,7 @@ def status_rsc():
         '  :for xgwAttempt from=1 to=3 do={',
         '    :if (!$xgwScanOK) do={',
         '      :onerror xgwScanError in={',
-        '        :set xgwFlows [/ip firewall connection find where connection-mark="xgw-test"]',
+        '        :set xgwFlows [/ip firewall connection find where connection-mark="xgw-lan"]',
         '        :set xgwScanOK true',
         '      } do={ :delay 200ms }',
         '    }',
@@ -464,24 +464,24 @@ def scripts(plan, previous=None):
 # path have been provisioned. It never changes an existing diversion.
 def bootstrap_inventory():
     return [
-        '  :local xgwOut [/ip firewall filter find where comment="XGW-PILOT forward drop" and chain=forward and action=drop and in-interface=bridge-xgw]',
-        '  :local xgwIn [/ip firewall filter find where comment="XGW-PILOT inbound drop" and chain=forward and action=drop and out-interface=bridge-xgw]',
-        '  :local xgwBypass [/ip firewall mangle find where comment="XGW-PILOT bypass PBR" and chain=prerouting and action=accept and in-interface=bridge-xgw]',
-        '  :local xgwPanel [/ip firewall mangle find where comment="XGW-PILOT panel bypass PBR" and chain=prerouting and action=accept and in-interface=bridge]',
-        '  :local xgwCT [/container find where name="xgw-pilot"]',
+        '  :local xgwOut [/ip firewall filter find where comment="XGW forward drop" and chain=forward and action=drop and in-interface=bridge-xgw]',
+        '  :local xgwIn [/ip firewall filter find where comment="XGW inbound drop" and chain=forward and action=drop and out-interface=bridge-xgw]',
+        '  :local xgwBypass [/ip firewall mangle find where comment="XGW bypass PBR" and chain=prerouting and action=accept and in-interface=bridge-xgw]',
+        '  :local xgwPanel [/ip firewall mangle find where comment="XGW panel bypass PBR" and chain=prerouting and action=accept and in-interface=bridge]',
+        '  :local xgwCT [/container find where name="xgw"]',
         '  :local xgwBase (([:len $xgwOut] = 1) && ([:len $xgwIn] = 1) && ([:len $xgwBypass] = 1) && ([:len $xgwPanel] = 1) && ([:len $xgwCT] = 1))',
-        '  :local xgwGate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test and in-interface=bridge]',
+        '  :local xgwGate [/ip firewall mangle find where comment="XGW-LAN gate" and chain=prerouting and action=jump and jump-target=xgw-lan and in-interface=bridge]',
         '  :local xgwTable [/routing table find where name="to-xgw"]',
-        '  :local xgwRoute [/ip route find where routing-table=to-xgw and comment="XGW-TEST default" and dst-address=0.0.0.0/0]',
-        '  :local xgwChain [/ip firewall mangle find where chain=xgw-test]',
-        '  :local xgwClient [/ip firewall filter find where comment="XGW-TEST client" and chain=forward and action=accept and in-interface=bridge and out-interface=bridge-xgw and connection-mark=xgw-test]',
-        '  :local xgwReturn [/ip firewall filter find where comment="XGW-TEST return" and chain=forward and action=accept and in-interface=bridge-xgw and out-interface=bridge and connection-mark=xgw-test]',
-        '  :local xgwTLS [/ip firewall filter find where comment="XGW-TEST preserve TLS block" and chain=forward and action=drop and in-interface=bridge and out-interface=bridge-xgw and protocol=tcp and dst-port=443]',
-        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-test and action=accept and dst-address-list=XGW-LOCAL]',
-        '  :local xgwTCP [/ip firewall mangle find where chain=xgw-test and action=mark-connection and protocol=tcp and new-connection-mark=xgw-test]',
-        '  :local xgwWatch [/system scheduler find where name="XGW-TEST-watchdog"]',
-        '  :local xgwScript [/system script find where name="XGW-TEST-fail-open"]',
-        '  :local xgwTaken ([:len [/ip firewall mangle find where comment="XGW-TEST gate" or chain=xgw-test or jump-target=xgw-test]] + [:len $xgwTable] + [:len [/ip firewall filter find where comment~"^XGW-TEST"]] + [:len $xgwWatch] + [:len $xgwScript])',
+        '  :local xgwRoute [/ip route find where routing-table=to-xgw and comment="XGW-LAN default" and dst-address=0.0.0.0/0]',
+        '  :local xgwChain [/ip firewall mangle find where chain=xgw-lan]',
+        '  :local xgwClient [/ip firewall filter find where comment="XGW-LAN client" and chain=forward and action=accept and in-interface=bridge and out-interface=bridge-xgw and connection-mark=xgw-lan]',
+        '  :local xgwReturn [/ip firewall filter find where comment="XGW-LAN return" and chain=forward and action=accept and in-interface=bridge-xgw and out-interface=bridge and connection-mark=xgw-lan]',
+        '  :local xgwTLS [/ip firewall filter find where comment="XGW-LAN preserve TLS block" and chain=forward and action=drop and in-interface=bridge and out-interface=bridge-xgw and protocol=tcp and dst-port=443]',
+        '  :local xgwLegacy [/ip firewall mangle find where chain=xgw-lan and action=accept and dst-address-list=XGW-LOCAL]',
+        '  :local xgwTCP [/ip firewall mangle find where chain=xgw-lan and action=mark-connection and protocol=tcp and new-connection-mark=xgw-lan]',
+        '  :local xgwWatch [/system scheduler find where name="XGW-LAN-watchdog"]',
+        '  :local xgwScript [/system script find where name="XGW-LAN-fail-open"]',
+        '  :local xgwTaken ([:len [/ip firewall mangle find where comment="XGW-LAN gate" or chain=xgw-lan or jump-target=xgw-lan]] + [:len $xgwTable] + [:len [/ip firewall filter find where comment~"^XGW-LAN"]] + [:len $xgwWatch] + [:len $xgwScript])',
         '  :local xgwReady (([:len $xgwGate] = 1) && ([:len $xgwTable] = 1) && ([:len $xgwRoute] = 1) && ([:len $xgwClient] = 1) && ([:len $xgwReturn] = 1) && ([:len $xgwTLS] = 1) && ([:len $xgwLegacy] = 1) && ([:len $xgwTCP] = 1) && ([:len $xgwWatch] = 1) && ([:len $xgwScript] = 1))',
     ]
 
@@ -522,27 +522,27 @@ def _bootstrap_install_rsc():
         '    :if (([:len [:tostr $xgwBefore]] = 0) && ([:pick [:tostr [/ip firewall mangle get $xgwID comment]] 0 3] != "XGW")) do={ :set xgwBefore $xgwID }',
         '  }',
         '  /routing table add fib name=to-xgw',
-        '  /ip route add dst-address=0.0.0.0/0 gateway=($xgwIP . "@main") routing-table=to-xgw comment="XGW-TEST default"',
-        '  /ip firewall mangle add chain=xgw-test action=return connection-nat-state=dstnat',
-        '  /ip firewall mangle add chain=xgw-test action=accept dst-address-type=local',
-        '  /ip firewall mangle add chain=xgw-test action=accept dst-address-list=XGW-LOCAL disabled=yes',
-        '  /ip firewall mangle add chain=xgw-test action=mark-connection new-connection-mark=xgw-test passthrough=yes connection-state=new protocol=tcp connection-mark=no-mark',
-        '  /ip firewall mangle add chain=xgw-test action=mark-connection new-connection-mark=xgw-test passthrough=yes connection-state=new protocol=udp connection-mark=no-mark',
-        '  /ip firewall mangle add chain=xgw-test action=mark-routing new-routing-mark=to-xgw passthrough=no connection-mark=xgw-test',
-        '  /ip firewall mangle add chain=xgw-test action=return',
+        '  /ip route add dst-address=0.0.0.0/0 gateway=($xgwIP . "@main") routing-table=to-xgw comment="XGW-LAN default"',
+        '  /ip firewall mangle add chain=xgw-lan action=return connection-nat-state=dstnat',
+        '  /ip firewall mangle add chain=xgw-lan action=accept dst-address-type=local',
+        '  /ip firewall mangle add chain=xgw-lan action=accept dst-address-list=XGW-LOCAL disabled=yes',
+        '  /ip firewall mangle add chain=xgw-lan action=mark-connection new-connection-mark=xgw-lan passthrough=yes connection-state=new protocol=tcp connection-mark=no-mark',
+        '  /ip firewall mangle add chain=xgw-lan action=mark-connection new-connection-mark=xgw-lan passthrough=yes connection-state=new protocol=udp connection-mark=no-mark',
+        '  /ip firewall mangle add chain=xgw-lan action=mark-routing new-routing-mark=to-xgw passthrough=no connection-mark=xgw-lan',
+        '  /ip firewall mangle add chain=xgw-lan action=return',
         '  :if ([:len [:tostr $xgwBefore]] > 0) do={',
-        '    /ip firewall mangle add chain=prerouting action=jump jump-target=xgw-test in-interface=bridge disabled=yes comment="XGW-TEST gate" place-before=$xgwBefore',
+        '    /ip firewall mangle add chain=prerouting action=jump jump-target=xgw-lan in-interface=bridge disabled=yes comment="XGW-LAN gate" place-before=$xgwBefore',
         '  } else={',
-        '    /ip firewall mangle add chain=prerouting action=jump jump-target=xgw-test in-interface=bridge disabled=yes comment="XGW-TEST gate"',
+        '    /ip firewall mangle add chain=prerouting action=jump jump-target=xgw-lan in-interface=bridge disabled=yes comment="XGW-LAN gate"',
         '  }',
-        '  /ip firewall filter add chain=forward action=accept connection-state=established,related connection-mark=xgw-test in-interface=bridge-xgw out-interface=bridge comment="XGW-TEST return" place-before=$xgwOut',
-        '  /ip firewall filter add chain=forward action=drop protocol=tcp in-interface=bridge out-interface=bridge-xgw dst-port=443 tls-host=*.invalid disabled=yes comment="XGW-TEST preserve TLS block" place-before=$xgwIn',
-        '  /ip firewall filter add chain=forward action=accept connection-state=new,established,related connection-mark=xgw-test in-interface=bridge out-interface=bridge-xgw comment="XGW-TEST client" place-before=$xgwIn',
-        '  /system script add name=XGW-TEST-fail-open policy=read,write,test source={',
-        '    :local gate [/ip firewall mangle find where comment="XGW-TEST gate"]',
+        '  /ip firewall filter add chain=forward action=accept connection-state=established,related connection-mark=xgw-lan in-interface=bridge-xgw out-interface=bridge comment="XGW-LAN return" place-before=$xgwOut',
+        '  /ip firewall filter add chain=forward action=drop protocol=tcp in-interface=bridge out-interface=bridge-xgw dst-port=443 tls-host=*.invalid disabled=yes comment="XGW-LAN preserve TLS block" place-before=$xgwIn',
+        '  /ip firewall filter add chain=forward action=accept connection-state=new,established,related connection-mark=xgw-lan in-interface=bridge out-interface=bridge-xgw comment="XGW-LAN client" place-before=$xgwIn',
+        '  /system script add name=XGW-LAN-fail-open policy=read,write,test source={',
+        '    :local gate [/ip firewall mangle find where comment="XGW-LAN gate"]',
         '    :if ([:len $gate] = 1) do={',
         '      :if ([/ip firewall mangle get $gate disabled] = false) do={',
-        '        :local ct [/container find where name="xgw-pilot"]',
+        '        :local ct [/container find where name="xgw"]',
         '        :local alive false',
         '        :if ([:len $ct] = 1) do={ :do { :set alive [/container get $ct running] } on-error={} }',
         '        :if ($alive = false) do={',
@@ -552,11 +552,11 @@ def _bootstrap_install_rsc():
         '          :for xgwTry from=1 to=3 do={',
         '            :if (!$xgwClean) do={',
         '              :onerror xgwCleanError in={',
-        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]',
         '                :foreach xgwID in=$xgwPending do={',
         '                  :do { /ip firewall connection remove $xgwID } on-error={}',
         '                }',
-        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]',
+        '                :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]',
         '                :if ([:len $xgwPending] = 0) do={ :set xgwClean true }',
         '              } do={}',
         '              :if (!$xgwClean) do={ :delay 200ms }',
@@ -568,7 +568,7 @@ def _bootstrap_install_rsc():
         '      }',
         '    }',
         '  }',
-        '  /system scheduler add name=XGW-TEST-watchdog interval=5s start-time=startup on-event="/system script run XGW-TEST-fail-open" policy=read,write,test',
+        '  /system scheduler add name=XGW-LAN-watchdog interval=5s start-time=startup on-event="/system script run XGW-LAN-fail-open" policy=read,write,test',
         '  :put "XGW: anchors installed; gate disabled"',
         '}', ''])
 
@@ -608,7 +608,7 @@ def wizard_action_rsc(action, status, release, step, disabled, target=None):
     if step == 8 and action and not disabled:
         lines += [
             '    :onerror xgwRollbackError in={',
-            '      :local xgwRollbackGate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]',
+            '      :local xgwRollbackGate [/ip firewall mangle find where comment="XGW-LAN gate" and chain=prerouting and action=jump and jump-target=xgw-lan]',
             '      :if ([:len $xgwRollbackGate] != 1) do={ :error "Ambiguous gate" }',
             '      /ip firewall mangle disable $xgwRollbackGate',
             '      :put "XGW-ROLLBACK|gate disabled"',

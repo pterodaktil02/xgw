@@ -1,7 +1,7 @@
 # XGW manual rollback. Restore a compatible state backup first if necessary.
 # Select the previous container created by the update TO the current version.
 {
-  :local current [/container find where name="xgw-pilot"]
+  :local current [/container find where name="xgw"]
   :local previous ""
   :local failedName ""
   :local boot false
@@ -11,8 +11,8 @@
     :local colon [:find $tag ":"]
     :if ([:typeof $colon] = "num") do={ :set tag [:pick $tag ($colon + 1) [:len $tag]] }
     :if (!($tag~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Unknown active version" }
-    :set previous [/container find where name=("xgw-pilot-prev-v" . $tag)]
-    :set failedName ("xgw-pilot-failed-v" . $tag)
+    :set previous [/container find where name=("xgw-prev-v" . $tag)]
+    :set failedName ("xgw-failed-v" . $tag)
     :if (([:len $previous] != 1) || ([:len [/container find where name=$failedName]] > 0)) do={ :error "Expected unique previous container and free rollback name" }
     :if ([/container get $previous stopped] != true) do={ :error "Previous container must be stopped" }
     :if ([/container get $previous interface] != [/container get $current interface]) do={ :error "Container interface mismatch" }
@@ -26,19 +26,19 @@
       }
     }
     :if ([:len $report] = 0) do={ :error "State mount missing" }
-    :local gate [/ip firewall mangle find where comment="XGW-TEST gate" and chain=prerouting and action=jump and jump-target=xgw-test]
-    :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
+    :local gate [/ip firewall mangle find where comment="XGW-LAN gate" and chain=prerouting and action=jump and jump-target=xgw-lan]
+    :if (([:len $gate] > 1) || ([:len [/ip firewall mangle find where comment="XGW-LAN gate" or jump-target="xgw-lan"]] != [:len $gate])) do={ :error "Ambiguous XGW gate" }
     :if ([:len $gate] = 1) do={ /ip firewall mangle disable $gate }
     :local xgwClean false
     :local xgwPending [:toarray ""]
     :for xgwTry from=1 to=3 do={
       :if (!$xgwClean) do={
         :onerror xgwCleanError in={
-          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
           :foreach xgwID in=$xgwPending do={
             :do { /ip firewall connection remove $xgwID } on-error={}
           }
-          :set xgwPending [/ip firewall connection find where connection-mark="xgw-test"]
+          :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
           :if ([:len $xgwPending] = 0) do={ :set xgwClean true }
         } do={}
         :if (!$xgwClean) do={ :delay 200ms }
@@ -54,7 +54,7 @@
     :local stale [/file find where name=$report]
     :if ([:len $stale] = 1) do={ /file remove $stale }
     /container set $current name=$failedName
-    /container set $previous name=xgw-pilot
+    /container set $previous name=xgw
     /container start $previous
     :set wait 0
     :while (($wait < 60) && ([/container get $previous running] != true)) do={ :delay 2s; :set wait ($wait + 1) }

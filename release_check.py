@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 REPO = "pterodaktil02/xgw"
 TAG = re.compile(r"v(\d{1,5})\.(\d{1,5})\.(\d{1,5})\Z")
 def version(tag):
@@ -15,7 +15,7 @@ def version(tag):
 def fetch_command(tag,filename):
     if not version(tag) or filename not in ("update.rsc","rollback.rsc"): raise ValueError("Invalid asset")
     name=f"xgw-{tag}-{filename}"
-    url=f"https://github.com/{REPO}/releases/download/{tag}/{filename}"
+    url=f"https://raw.githubusercontent.com/{REPO}/{tag}/{filename}"
     return ('{\n  :onerror fetchError in={\n'
             f'    :local result [/tool fetch url="{url}" check-certificate=yes http-max-redirect-count=5 output=file dst-path="{name}" as-value]\n'
             '    :if (($result->"status") != "finished") do={ :error "Download not finished" }\n'

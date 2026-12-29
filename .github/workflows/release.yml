@@ -68,7 +68,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-            --title "XGW $VERSION Beta" --notes "ARM64 beta; verify RouterOS and LAN manually. See INSTALL.md." \
+            --title "XGW $VERSION Beta" --notes "Бета для ARM64. Переход с 0.9.0 и более ранних версий — чистая установка. См. INSTALL.md." \
             "xgw-$VERSION-arm64-install.zip" \
             "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
             install.rsc update.rsc rollback.rsc INSTALL.md LICENSE

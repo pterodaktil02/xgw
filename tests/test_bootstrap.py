@@ -16,9 +16,9 @@ class BootstrapWizardTests(unittest.TestCase):
         self.assertLess(r.index('missing base isolation anchors'), mutation)
         self.assertLess(r.index('existing or partial installation'), mutation)
         self.assertLess(r.index('container IP mismatch'), mutation)
-        self.assertIn('in-interface=bridge disabled=yes comment="XGW-TEST gate"', r)
+        self.assertIn('in-interface=bridge disabled=yes comment="XGW-LAN gate"', r)
         self.assertNotIn('/ip firewall mangle enable', r)
-        self.assertIn('XGW-TEST-watchdog', r)
+        self.assertIn('XGW-LAN-watchdog', r)
         self.assertIn('__XGW_IP__', r)
 
     def test_custom_target(self):
@@ -52,7 +52,7 @@ class BootstrapWizardTests(unittest.TestCase):
         self.assertIn('place-before=$xgwBefore', r)
         self.assertNotIn('comment!~', r)
         self.assertNotIn('choose insertion position manually', r)
-        self.assertEqual(r.count('disabled=yes comment="XGW-TEST gate"'), 2)
+        self.assertEqual(r.count('disabled=yes comment="XGW-LAN gate"'), 2)
 
 
     def test_status_rsc_unique_ipv4_and_bounded_reads(self):

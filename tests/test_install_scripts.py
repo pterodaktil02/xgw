@@ -4,6 +4,38 @@ from pathlib import Path
 ROOT=Path(__file__).parent.parent
 
 class InstallTests(unittest.TestCase):
+    def test_clean_names_and_no_old_upgrade_path(self):
+        install=(ROOT/'install.rsc').read_text()
+        update=(ROOT/'update.rsc').read_text()
+        rollback=(ROOT/'rollback.rsc').read_text()
+        self.assertIn('($xgwUSB . "/xgw")',install)
+        self.assertIn('/container add name=xgw ',install)
+        self.assertIn('name="xgw"',update)
+        self.assertIn('0.9.0 and older require clean installation',update)
+        self.assertIn('name="xgw"',rollback)
+        for script in (install,update,rollback,(ROOT/'router_policy.py').read_text()):
+            self.assertNotIn('xgw-'+'pilot',script)
+            self.assertNotIn('XGW-'+'TEST',script)
+
+    def test_online_install_selects_storage_and_pinned_image(self):
+        src=(ROOT/'install.rsc').read_text()
+        self.assertIn(':local xgwSource "auto"',src)
+        self.assertIn(':local xgwVersion "0.9.1"',src)
+        self.assertIn('($xgwDiskCount != 1)',src)
+        self.assertIn('($xgwMatches > 1)',src)
+        self.assertIn(':set xgwUSB $xgwTarDisk',src)
+        self.assertIn(':set xgwUSB $xgwDisk',src)
+        self.assertIn('("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)',src)
+        self.assertIn('remote-image=$xgwImage check-certificate=yes',src)
+        self.assertIn('file=$xgwTar',src)
+        self.assertNotIn('/container config set',src)
+        self.assertLess(src.index('XGW-PREFLIGHT-OK'),src.index('/file add name=$xgwBase'))
+        self.assertLess(src.index('Unexpected image tag'),src.index('/container start $ct'))
+        for name in ('README.md','INSTALL.md'):
+            docs=(ROOT/name).read_text()
+            self.assertIn('https://raw.githubusercontent.com/pterodaktil02/xgw/v0.9.1/install.rsc',docs)
+            self.assertIn('check-certificate=yes',docs)
+
     def test_seed_and_bootstrap_are_fail_closed(self):
         src=(ROOT/'install.rsc').read_text()
         match=re.search(r'/file set \[find where name=\$xgwConfig\] contents="(.*)"',src)
@@ -12,9 +44,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(seed['outbounds'],[{'tag':'block','protocol':'blackhole'}])
         self.assertEqual([(n['tag'],n['port']) for n in seed['inbounds']],[('probe-socks',1080),('lan-tproxy',12345)])
         self.assertIn(':local xgwAllow ""',src)
-        self.assertNotIn('jump-target=xgw-test',src)
+        self.assertNotIn('jump-target=xgw-lan',src)
         self.assertNotIn('new-routing-mark=to-xgw',src)
-        for anchor in ('XGW-PILOT forward drop','XGW-PILOT inbound drop','XGW-PILOT bypass PBR','XGW-PILOT panel bypass PBR'):
+        for anchor in ('XGW forward drop','XGW inbound drop','XGW bypass PBR','XGW panel bypass PBR'):
             self.assertIn(anchor,src)
         self.assertIn('src-address-list=XGW-MGMT dst-address=$xgwRouterIP',src)
         self.assertIn('/file remove $h',src)
@@ -23,7 +55,7 @@ class InstallTests(unittest.TestCase):
     def test_management_wan_block_and_source_acl(self):
         src=(ROOT/'install.rsc').read_text()
         self.assertIn('action=drop in-interface-list=$xgwWAN out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop"',src)
-        self.assertLess(src.index('XGW-PANEL WAN drop'),src.index('XGW-PILOT WAN allow'))
+        self.assertLess(src.index('XGW-PANEL WAN drop'),src.index('XGW WAN allow'))
         for label in ('XGW-PANEL management inbound','XGW-PANEL management return','XGW-PANEL management PBR bypass','XGW-PANEL LAN HTTPS'):
             rule=next(line for line in src.splitlines() if 'comment="'+label+'"' in line and ' add chain=' in line)
             self.assertIn('interface-list=$xgwNotWAN',rule)
@@ -42,7 +74,7 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn('/ip firewall mangle enable',src)
         self.assertNotIn('/container remove',src)
         self.assertIn('XGW-ROLLBACK-REQUESTED',src)
-        self.assertIn('[:len [/ip firewall mangle find where comment="XGW-TEST gate" or jump-target="xgw-test"]]',src)
+        self.assertIn('[:len [/ip firewall mangle find where comment="XGW-LAN gate" or jump-target="xgw-lan"]]',src)
 
     def test_rollback_preserves_data_and_never_activates(self):
         src=(ROOT/'rollback.rsc').read_text()

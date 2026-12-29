@@ -102,8 +102,9 @@ class Tests(unittest.TestCase):
         nets=w.management_plan_networks(['192.168.1.0/24','10.100.0.0/24'],'192.168.1.26')
         self.assertEqual(nets,['192.168.1.0/24','10.100.0.0/24'])
         r=w.management_access_rsc(nets)
-        self.assertLess(r.index('XGW-PANEL WAN drop'),r.index('/ip firewall filter set $inbound'))
-        self.assertIn('in-interface-list=$notWan',r)
+        self.assertLess(r.index('XGW-PANEL WAN drop'),r.index('/ip firewall address-list add'))
+        self.assertIn('get $inbound in-interface-list]] != $notWan',r)
+        self.assertNotIn('/ip firewall filter set $inbound',r)
         self.assertIn('/container envs set $env value="192.168.1.0/24,10.100.0.0/24"',r)
         for bad in (['0.0.0.0/0'],['192.168.1.2/24'],['10.100.0.0/24'],['192.168.1.0/24','8.8.8.0/24']):
             with self.assertRaises(w.Fault): w.management_plan_networks(bad,'192.168.1.26')

@@ -25,7 +25,7 @@ jq -e --arg mode "$MODE" '
    end)' "$CONFIG" >/dev/null || { echo "Config/inbound mode mismatch" >&2; exit 65; }
 
 if [ "$MODE" = tproxy ]; then
-  # Only IPv4 in the pilot. Do not send IPv6 clients into this prototype.
+  # Only IPv4 redirection is supported.
   # Resolve own link name from default route; reject unexpected characters.
   IFACE=${XGW_IFACE:-$(ip -4 route show default | awk 'NR==1 {for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1);exit}}')}
   case "$IFACE" in
@@ -44,14 +44,14 @@ if [ "$MODE" = tproxy ]; then
   ip route replace local 0.0.0.0/0 dev lo table "$TABLE"
 
   # Scope rules to our table, not a system-wide ruleset. Validate before load.
-  # The pilot has an explicit local-address exclusion at RouterOS as well.
+  # RouterOS also has an explicit local-address exclusion.
   RULES=$(mktemp)
   trap 'rm -f "$RULES"' EXIT HUP INT TERM
-  if nft list table ip xgw_pilot >/dev/null 2>&1; then
-    echo "delete table ip xgw_pilot" >"$RULES"
+  if nft list table ip xgw_tproxy >/dev/null 2>&1; then
+    echo "delete table ip xgw_tproxy" >"$RULES"
   fi
   cat >>"$RULES" <<NFT
-table ip xgw_pilot {
+table ip xgw_tproxy {
   chain prerouting {
     type filter hook prerouting priority mangle; policy accept;
     iifname != "$IFACE" return

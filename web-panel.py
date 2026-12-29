@@ -1420,12 +1420,12 @@ def management_access_rsc(networks):
     return r"""{
   :local wanted [:toarray "__NETWORKS__"]
   :onerror accessError in={
-    :local ct [/container find where name="xgw-pilot"]
+    :local ct [/container find where name="xgw"]
     :local env [/container envs find where list="XGW" and key="XGW_WEB_ALLOW"]
     :if (([:len $ct] != 1) || ([:len $env] != 1)) do={ :error "Expected standard XGW container and env" }
     :if ([/container get $ct stopped] != true) do={ :error "Stop the XGW container first" }
-    :if ([:len [/ip firewall mangle find where comment="XGW-TEST gate" and disabled=no]] > 0) do={ :error "Disable XGW gate first" }
-    :local wanAllow [/ip firewall filter find where comment="XGW-PILOT WAN allow" and chain=forward and action=accept and disabled=no]
+    :if ([:len [/ip firewall mangle find where comment="XGW-LAN gate" and disabled=no]] > 0) do={ :error "Disable XGW gate first" }
+    :local wanAllow [/ip firewall filter find where comment="XGW WAN allow" and chain=forward and action=accept and disabled=no]
     :local inbound [/ip firewall filter find where comment="XGW-PANEL management inbound" and chain=forward and action=accept]
     :local outbound [/ip firewall filter find where comment="XGW-PANEL management return" and chain=forward and action=accept]
     :local nat [/ip firewall nat find where comment="XGW-PANEL LAN HTTPS" and chain=dstnat and action=dst-nat]
@@ -1436,21 +1436,10 @@ def management_access_rsc(networks):
     :if ([:len $wl] != 1) do={ :error "WAN list not found" }
     :if (([:len [:tostr [/interface list get $wl include]]] > 0) || ([:len [:tostr [/interface list get $wl exclude]]] > 0) || ([:len [/interface list member find where list=$wan]] = 0)) do={ :error "Expected nonempty flat WAN list" }
     :local notWan ("!" . $wan)
-    :local drop [/ip firewall filter find where comment="XGW-PANEL WAN drop"]
-    :if ([:len $drop] > 1) do={ :error "Duplicate WAN drop" }
-    :if ([:len [/ip firewall filter find where comment="XGW-PANEL WAN drop staging"]] > 0) do={ :error "Inspect previous partial access update" }
-    :local forward [/ip firewall filter find where chain=forward]
-    :if ([:len $forward] = 0) do={ :error "Expected forward firewall rules" }
-    /ip firewall filter add chain=forward action=drop in-interface-list=$wan out-interface=bridge-xgw dst-address=172.31.255.2 protocol=tcp dst-port=8443 comment="XGW-PANEL WAN drop staging" place-before=[:pick $forward 0]
-    :local fresh [/ip firewall filter find where comment="XGW-PANEL WAN drop staging"]
-    :if ([:len $fresh] != 1) do={ :error "WAN deny missing" }
-    :if ([:len $drop] = 1) do={ /ip firewall filter remove $drop }
-    /ip firewall filter set $fresh comment="XGW-PANEL WAN drop"
-    # Keep the existing restricted rules until the WAN deny is installed.
-    /ip firewall filter set $inbound in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
-    /ip firewall filter set $outbound out-interface="" out-interface-list=$notWan dst-address-list=XGW-MGMT
-    /ip firewall nat set $nat in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
-    /ip firewall mangle set $pbr in-interface="" in-interface-list=$notWan src-address-list=XGW-MGMT
+    :local drop [/ip firewall filter find where comment="XGW-PANEL WAN drop" and chain=forward and action=drop and disabled=no and in-interface-list=$wan and out-interface=bridge-xgw and dst-address=172.31.255.2 and protocol=tcp and dst-port=8443]
+    :if ([:len $drop] != 1) do={ :error "Expected active XGW WAN deny" }
+    :if (([:tostr [/ip firewall filter get $inbound in-interface-list]] != $notWan) || ([:tostr [/ip firewall filter get $outbound out-interface-list]] != $notWan) || ([:tostr [/ip firewall nat get $nat in-interface-list]] != $notWan) || ([:tostr [/ip firewall mangle get $pbr in-interface-list]] != $notWan)) do={ :error "Unexpected management interface restrictions" }
+    :if (([:tostr [/ip firewall filter get $inbound src-address-list]] != "XGW-MGMT") || ([:tostr [/ip firewall filter get $outbound dst-address-list]] != "XGW-MGMT") || ([:tostr [/ip firewall nat get $nat src-address-list]] != "XGW-MGMT") || ([:tostr [/ip firewall mangle get $pbr src-address-list]] != "XGW-MGMT")) do={ :error "Unexpected management address restrictions" }
     # Compare canonical /32 entries even if RouterOS displays bare addresses.
     :local old [/ip firewall address-list find where list="XGW-MGMT"]
     :foreach n in=$wanted do={

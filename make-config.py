@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a pilot Xray JSON from local private VLESS links and a small policy JSON.
+"""Build an Xray JSON from local private VLESS links and a small policy JSON.
 Never prints the links or credentials. Intent: transparent IPv4 lab only.
 """
 import argparse
@@ -91,10 +91,10 @@ def link_to_outbound(link, num):
         security = q.get("security")
         if security == "none":
             raise Insecure("security=none is excluded; no encrypted transport")
-        require(security in ("tls","reality"), "only TLS and REALITY are supported in this pilot")
+        require(security in ("tls","reality"), "only TLS and REALITY are supported in XGW")
         require(q.get("encryption", "none") == "none", "only encryption=none is supported")
         typ = q.get("type","tcp")
-        require(typ in ("tcp","raw","xhttp","grpc"), "unsupported transport in pilot (raw/tcp, xhttp or grpc only)")
+        require(typ in ("tcp","raw","xhttp","grpc"), "unsupported transport in XGW (raw/tcp, xhttp or grpc only)")
         require(q.get("headerType", "none") in ("", "none"), "unsupported headerType")
         transport_keys = xhttp_keys | grpc_keys
         permitted = xhttp_keys if typ == "xhttp" else grpc_keys if typ == "grpc" else set()
@@ -184,7 +184,7 @@ def link_to_outbound(link, num):
         c = {"id": user, "encryption": "none"}
         flow = q.get("flow", "")
         require(flow in ("","xtls-rprx-vision"), "unsupported flow")
-        require(not (flow and typ in ("xhttp","grpc")), "Vision flow requires raw transport in this pilot")
+        require(not (flow and typ in ("xhttp","grpc")), "Vision flow requires raw transport in XGW")
         if flow:
             c["flow"] = flow
         return {"tag": f"node-{num}", "protocol": "vless",
@@ -217,7 +217,7 @@ def build_config(links, policy, mode, *, skip_insecure=False):
         validate_policy(policy)
     except PolicyError as e:
         raise Invalid(str(e)) from None
-    require(1 <= len(links) <= 64, "pilot requires 1..64 VLESS/Hysteria2 entries")
+    require(1 <= len(links) <= 64, "XGW requires 1..64 VLESS/Hysteria2 entries")
     nodes = []
     for i, link in enumerate(links, 1):
         try:

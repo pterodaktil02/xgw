@@ -31,3 +31,17 @@ main,.page,.workflow{min-width:0}.workflow{display:grid;gap:12px;justify-items:s
 #traffic-view{display:grid;gap:14px}
 #traffic-view .table-wrap{max-height:420px;overflow:auto}
 #traffic-view .table-wrap td{white-space:nowrap}
+
+/* Access controls: use the available width; show the code only when generated. */
+.access-workflow{justify-items:stretch}
+.access-workflow>button{justify-self:start}
+.access-workflow label,.access-workflow textarea{width:100%;min-width:0;max-width:100%}
+.access-workflow textarea{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px}
+.access-command{display:grid;gap:10px}
+.access-command textarea{white-space:pre;overflow:auto;min-height:180px}
+.action-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;width:100%}
+.action-notice>div{flex:1;min-width:180px}
+
+.password-workflow{justify-items:stretch}
+.password-form{width:100%;max-width:720px}
+.password-form>label{min-width:0}
