@@ -11,41 +11,55 @@
 <body>
 <div id="login" class="login-layout">
   <form id="login-form" class="login-card" method="post">
-    <div class="brand"><img class="brand-logo" src="/logo.svg" alt="XGW" width="144" height="144"></div>
-    <h1>Управление шлюзом</h1>
-    <p class="muted">Локальная панель Xray</p>
-    <label>Пользователь<input name="username" value="admin" autocomplete="username" readonly></label>
-    <label>Пароль администратора<input id="password" name="password" type="password" required autocomplete="current-password"></label>
-    <button class="primary" type="submit">Войти</button>
-    <p id="login-error" role="alert" class="error"></p>
-    <details><summary>Забыли пароль?</summary>
-      <p class="subtle">В Terminal MikroTik:</p>
-      <p><code>/container shell [find where name="xgw"]</code></p>
-      <p class="subtle">В shell контейнера:</p>
-      <p><code>xgw-web password</code></p>
-      <p class="subtle">Введите новый пароль (не менее 8 символов) дважды. Предыдущие сеансы будут отозваны.</p>
-    </details>
+    <div class="login-identity">
+      <img class="brand-logo" src="/logo.svg" alt="" width="144" height="144">
+      <strong>XGW</strong>
+      <p>Локальная панель Xray</p>
+    </div>
+    <div class="login-fields">
+      <h1>Управление шлюзом</h1>
+      <label>Пользователь<input name="username" value="admin" autocomplete="username" readonly></label>
+      <label>Пароль администратора<input id="password" name="password" type="password" required autocomplete="current-password"></label>
+      <button class="primary" type="submit">Войти</button>
+      <p id="login-error" role="alert" class="error"></p>
+      <details><summary>Забыли пароль?</summary>
+        <p class="subtle">В Terminal MikroTik:</p>
+        <p><code>/container shell [find where name="xgw"]</code></p>
+        <p class="subtle">В shell контейнера:</p>
+        <p><code>xgw-web password</code></p>
+        <p class="subtle">Введите новый пароль (не менее 8 символов) дважды. Предыдущие сеансы будут отозваны.</p>
+      </details>
+    </div>
   </form>
 </div>
 <div id="app" class="layout" hidden>
-  <aside class="sidebar">
-    <div class="brand"><img class="brand-logo" src="/logo-dark.svg" alt="XGW" width="116" height="116"><small>Панель шлюза</small></div>
-    <nav id="nav" aria-label="Разделы">
-      <button data-tab="overview" class="active">Обзор</button>
-      <button data-tab="lan">LAN</button>
-      <button data-tab="servers">Серверы и подписки</button>
-      <button data-tab="routing">Маршрутизация</button>
-      <button data-tab="geo">Geo-базы</button>
-      <button data-tab="releases">Конфигурации</button>
-      <button data-tab="access">Управление доступом</button>
-      <button data-tab="updates">Обновления</button>
-    </nav>
-    <div class="sidebar-bottom">
-      <div id="side-status" class="side-status"></div>
-      <button id="logout" class="quiet">Выйти</button>
-      <small>XGW 0.9.4 Beta · Xray 26.11.9</small>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="identity-row">
+        <div class="product-identity">
+          <img class="brand-logo" src="/logo.svg" alt="" width="52" height="52">
+          <div><strong>XGW</strong><small>Панель шлюза</small></div>
+        </div>
+        <div class="session-box">
+          <div>
+            <div id="side-status" class="side-status" role="status"></div>
+            <small>XGW 0.9.4 Beta · Xray 26.11.9</small>
+          </div>
+          <button id="logout" class="secondary">Выйти</button>
+        </div>
+      </div>
+      <nav id="nav" class="section-nav" aria-label="Разделы">
+        <button data-tab="overview" class="active" aria-current="page">Обзор</button>
+        <button data-tab="lan">LAN</button>
+        <button data-tab="servers">Серверы и подписки</button>
+        <button data-tab="routing">Маршрутизация</button>
+        <button data-tab="geo">Geo-базы</button>
+        <button data-tab="releases">Конфигурации</button>
+        <button data-tab="access">Управление доступом</button>
+        <button data-tab="updates">Обновления</button>
+      </nav>
     </div>
-  </aside>
+  </header>
   <main>
     <header class="topbar"><div><h1 id="page-title">Обзор</h1><p id="page-desc" class="muted"></p></div><div class="actions"><button id="page-action" class="secondary" type="button" hidden></button><button id="reload" class="secondary">Обновить</button><button id="build-top" class="primary">Применить Xray</button></div></header>
     <div id="message" role="status" hidden></div>
