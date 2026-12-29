@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 REPO = "pterodaktil02/xgw"
 TAG = re.compile(r"v(\d{1,5})\.(\d{1,5})\.(\d{1,5})\Z")
 def version(tag):

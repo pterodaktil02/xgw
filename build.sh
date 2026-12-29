@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-TAG=xgw:0.9.1
-OUT=xgw-0.9.1-arm64.tar
+TAG=xgw:0.9.2
+OUT=xgw-0.9.2-arm64.tar
 # Official Xray is pinned by digest in Dockerfile. The vendor Alpine 3.23
 # tag is acceptable for this beta; pin its manifest digest for release.
 docker buildx build --platform linux/arm64 --load -t "$TAG" .

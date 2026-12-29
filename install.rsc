@@ -1,4 +1,4 @@
-# XGW 0.9.1 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
+# XGW 0.9.2 - clean install; RouterOS 7.25+, ARM64, existing LAN and WAN.
 # Automatic discovery; use a matching offline TAR beside install.rsc or pull the versioned GHCR image.
 {
   # Empty settings enable automatic discovery.
@@ -6,7 +6,7 @@
   :local xgwUSB ""
   :local xgwSource "auto"
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.9.1"
+  :local xgwVersion "0.9.2"
   :local xgwLAN ""
   :local xgwRouterIP ""
   :local xgwAllow ""

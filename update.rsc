@@ -5,7 +5,7 @@
   :local xgwSource "auto"
   :local xgwCheckOnly false
   :local xgwRepository "pterodaktil02/xgw"
-  :local xgwVersion "0.9.1"
+  :local xgwVersion "0.9.2"
   # Default auto: prefer matching TAR beside update.rsc; otherwise use registry.
   :local xgwBase ""
   :local xgwTar ""
