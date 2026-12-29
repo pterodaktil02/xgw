@@ -25,7 +25,7 @@ class InstallTests(unittest.TestCase):
         self.assertIn('($xgwMatches > 1)',src)
         self.assertIn(':set xgwUSB $xgwTarDisk',src)
         self.assertIn(':set xgwUSB $xgwDisk',src)
-        self.assertIn('("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)',src)
+        self.assertIn('("ghcr.io/" . $xgwRepository . ":" . $xgwVersion . "@" . $xgwDigest)',src)
         self.assertIn('remote-image=$xgwImage check-certificate=yes',src)
         self.assertIn('file=$xgwTar',src)
         self.assertNotIn('/container config set',src)
@@ -33,13 +33,29 @@ class InstallTests(unittest.TestCase):
         self.assertLess(src.index('Unexpected image tag'),src.index('/container start $ct'))
         for name in ('README.md','INSTALL.md'):
             docs=(ROOT/name).read_text()
-            self.assertIn('https://raw.githubusercontent.com/pterodaktil02/xgw/release/install.rsc',docs)
-            self.assertIn('check-certificate=yes',docs)
+            self.assertNotIn('https://raw.githubusercontent.com/pterodaktil02/xgw/release/install.rsc',docs)
+            self.assertIn('SHA-512',docs)
+
+    def test_pin_mandatory_and_verified_before_start_or_swap(self):
+        for name, mutation, start in (("install.rsc","/file add name=$xgwBase","/container start $ct"),
+                                      ("update.rsc","/container add name=$xgwNext","/ip firewall mangle disable $gate")):
+            src=(ROOT/name).read_text()
+            self.assertLess(src.index(':set xgwReleasePin ""'),src.index(':onerror xgwError'))
+            self.assertLess(src.index('Registry image requires'),src.index(mutation))
+            for check in ('Unexpected image platform','Unexpected image digest tag','Unexpected image config ID'):
+                self.assertLess(src.index(check),src.index(start))
+            self.assertIn('("ghcr.io/" . $xgwRepository . "@" . $xgwDigest . ":" . $xgwVersion)',src)
+            self.assertIn('($n + 136)',src)
+        rollback=(ROOT/'rollback.rsc').read_text()
+        self.assertIn(':while ([:typeof $colon] = "num")',rollback)
 
     def test_public_install_channel_after_release(self):
         workflow=(ROOT/'.github/workflows/release.yml').read_text()
         self.assertIn('fetch-depth: 0',workflow)
-        self.assertLess(workflow.index('docker push "ghcr.io/'),workflow.index('gh release create'))
+        self.assertLess(workflow.index('docker push "ghcr.io/'),workflow.index('python3 release-integrity.py "$GITHUB_REF_NAME"'))
+        self.assertLess(workflow.index('python3 release-integrity.py "$GITHUB_REF_NAME"'),workflow.index('gh release create'))
+        self.assertIn('imagetools inspect --raw "ghcr.io/$IMAGE_REPO@$digest"',workflow)
+        self.assertIn('set -euo pipefail',workflow)
         self.assertLess(workflow.index('gh release create'),workflow.index('git push origin "${GITHUB_SHA}:refs/heads/release"'))
         self.assertNotIn('git push --force',workflow)
 

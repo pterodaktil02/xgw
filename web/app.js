@@ -381,9 +381,10 @@ function updates(){
     !r?el('p',{class:'muted'},'Проверьте GitHub, чтобы найти новый выпуск. Обновления не выполняются автоматически.'):null,
     updateBusy?el('p',{class:'muted'},'Проверка GitHub…'):null,
     r?.newer?el('div',{class:'notice warn'},'Перед переключением сохраните /config и /state при остановленном контейнере и снова запустите старый экземпляр. После обновления LAN останется выключенным.'):null,
-    r?.newer?el('div',{class:'actions'},btn('Команда обновления MikroTik',()=>textDialog('Загрузка и запуск update.rsc',r.command),'primary',state.job.state==='building'||!!state.router_transaction),el('a',{class:'button secondary',href:r.release_url,target:'_blank',rel:'noopener noreferrer'},'Выпуск на GitHub')):null)),
+    r?.newer&&!r.immutable?el('p',{class:'subtle'},'Выпуск не отмечен GitHub как неизменяемый. SHA-512 проверяет целостность, но не независимую подпись автора.'):null,
+    r?.newer?el('div',{class:'actions'},btn('Команда обновления MikroTik',()=>textDialog('Загрузка и запуск update.rsc',r.command),'primary',!r.command||state.job.state==='building'||!!state.router_transaction),el('a',{class:'button secondary',href:r.release_url,target:'_blank',rel:'noopener noreferrer'},'Выпуск на GitHub')):null)),
     panel('Откат версии',el('div',{class:'workflow'},el('p',{},'Предыдущий контейнер сохраняется. Откат не восстанавливает автоматически общие данные /state и /config. При необходимости восстановите резервную копию до запуска старой версии.'),
-    btn('Команда отката MikroTik',()=>textDialog('Откат контейнера', state.rollback_command),'secondary'),
+    btn('Команда отката MikroTik',()=>textDialog('Откат контейнера', state.rollback_command),'secondary',!state.rollback_command),
     el('p',{class:'subtle'},'Без сети импортируйте rollback.rsc из установочного ZIP. Gate после отката остаётся выключенным.'))));
 }
 async function checkUpdates(){

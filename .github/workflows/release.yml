@@ -11,7 +11,7 @@ jobs:
       contents: write
       packages: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
       - name: Validate release version
@@ -30,7 +30,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           node --check web/app.js
           for test in tests/*.js; do node "$test"; done
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build and run real Xray smoke test
         run: bash build.sh && bash test-image.sh
       - name: Refuse republishing an existing release
@@ -41,39 +41,53 @@ jobs:
             echo "Release already exists; use a new version."
             exit 1
           fi
-      - name: Prepare offline installation bundle
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          sha256sum -c "xgw-$VERSION-arm64.tar.sha256"
-          git archive --format=zip --output="xgw-$VERSION-source.zip" HEAD
-          python3 -m zipfile -c "xgw-$VERSION-arm64-install.zip" \
-            "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc rollback.rsc INSTALL.md README.md LICENSE "xgw-$VERSION-source.zip"
-          python3 -m zipfile -t "xgw-$VERSION-arm64-install.zip"
       - name: Authenticate to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Publish explicitly versioned image
+        id: image
+        shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
           IMAGE_REPO: ${{ steps.version.outputs.repo }}
         run: |
           docker tag "xgw:$VERSION" "ghcr.io/$IMAGE_REPO:$VERSION"
-          docker push "ghcr.io/$IMAGE_REPO:$VERSION"
+          set -euo pipefail
+          docker push "ghcr.io/$IMAGE_REPO:$VERSION" | tee "$RUNNER_TEMP/xgw-push.log"
+          digest="$(python3 release-integrity.py push-digest "$VERSION" "$RUNNER_TEMP/xgw-push.log")"
+          local_id="$(docker image inspect "xgw:$VERSION" --format '{{.Id}}')"
+          docker buildx imagetools inspect --raw "ghcr.io/$IMAGE_REPO@$digest" > "$RUNNER_TEMP/xgw-manifest.json"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "local_id=$local_id" >> "$GITHUB_OUTPUT"
+      - name: Prepare offline installation bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+          LOCAL_ID: ${{ steps.image.outputs.local_id }}
+        run: |
+          sha256sum -c "xgw-$VERSION-arm64.tar.sha256"
+          git diff --exit-code HEAD -- install.rsc update.rsc rollback.rsc
+          python3 release-integrity.py "$GITHUB_REF_NAME" "$DIGEST" "$LOCAL_ID" "$RUNNER_TEMP/xgw-manifest.json"
+          sha512sum -c SHA512SUMS
+          git archive --format=zip --output="xgw-$VERSION-source.zip" HEAD
+          python3 -m zipfile -c "xgw-$VERSION-arm64-install.zip" \
+            "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
+            install.rsc update.rsc rollback.rsc INSTALL.md README.md LICENSE SECURITY.md release-integrity.json SHA512SUMS "xgw-$VERSION-source.zip"
+          python3 -m zipfile -t "xgw-$VERSION-arm64-install.zip"
       - name: Publish release files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
-            --title "XGW $VERSION Beta" --notes "Бета для ARM64. Переход с 0.9.0 и более ранних версий — чистая установка. См. INSTALL.md." \
+          gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --draft \
+            --title "XGW $VERSION Beta" --notes-file release-notes.md \
             "xgw-$VERSION-arm64-install.zip" \
             "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc rollback.rsc INSTALL.md LICENSE
+            install.rsc update.rsc rollback.rsc INSTALL.md LICENSE SECURITY.md release-integrity.json SHA512SUMS
+          gh release edit "$GITHUB_REF_NAME" --draft=false
       - name: Advance public installation channel
         run: |
           # Point only to the exact successfully published release commit.

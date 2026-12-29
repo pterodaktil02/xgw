@@ -9,7 +9,11 @@
     :if ([:len $current] != 1) do={ :error "Expected one active XGW container" }
     :local tag [:tostr [/container get $current tag]]
     :local colon [:find $tag ":"]
-    :if ([:typeof $colon] = "num") do={ :set tag [:pick $tag ($colon + 1) [:len $tag]] }
+    # RouterOS reports pinned images as repo@sha256:digest:version.
+    :while ([:typeof $colon] = "num") do={
+      :set tag [:pick $tag ($colon + 1) [:len $tag]]
+      :set colon [:find $tag ":"]
+    }
     :if (!($tag~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Unknown active version" }
     :set previous [/container find where name=("xgw-prev-v" . $tag)]
     :set failedName ("xgw-failed-v" . $tag)

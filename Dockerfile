@@ -1,7 +1,7 @@
 # The upstream ARM64 manifest is pinned by digest. Build for linux/arm64 only.
 ARG XRAY_IMAGE=ghcr.io/xtls/xray-core:26.11.9@sha256:247ca182b0ccd17c0fc053615729ac6e4cdae908a71caac7e6ad01efadcb5b75
-ARG HELPER_IMAGE=alpine:3.23
-ARG GO_IMAGE=golang:1.25-alpine
+ARG HELPER_IMAGE=alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
+ARG GO_IMAGE=golang:1.25-alpine@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59
 FROM ${XRAY_IMAGE} AS upstream
 # Compile on the builder, not under ARM emulation. Index the actual image assets
 # with the native builder executable, then copy only ARM64 binary + sidecars.
@@ -25,6 +25,7 @@ COPY traffic-nft.sh /usr/local/bin/xgw-traffic-setup
 COPY geo-manager.py /usr/local/bin/xgw-geo
 COPY geo-settings.example.json policy.example.json policy-profiles.example.json router-settings.example.json /usr/local/share/xgw/
 COPY compile-policy.py make-config.py policy_model.py router_policy.py subscriptions.py telemetry.py release_check.py geo_browser.py bench-geodata.py /usr/local/share/xgw/
+COPY rollback.rsc /usr/local/share/xgw/rollback.rsc
 COPY web/ /usr/local/share/xgw/web/
 COPY web-panel.py /usr/local/bin/xgw-web
 RUN chmod 0755 /usr/local/bin/xgw-entrypoint /usr/local/bin/xgw-traffic-setup /usr/local/bin/xgw-geo /usr/local/bin/xgw-web

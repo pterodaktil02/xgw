@@ -7,6 +7,13 @@
   :local xgwSource "auto"
   :local xgwRepository "pterodaktil02/xgw"
   :local xgwVersion "0.9.3"
+  # One-shot release pin, supplied by the SHA-512 verified Terminal command.
+  :global xgwReleasePin
+  :local xgwPin ""
+  :if ([:typeof $xgwReleasePin] = "str") do={ :set xgwPin $xgwReleasePin }
+  :set xgwReleasePin ""
+  :local xgwDigest ""
+  :local xgwImageID ""
   :local xgwLAN ""
   :local xgwRouterIP ""
   :local xgwAllow ""
@@ -23,6 +30,14 @@
     :if (($xgwSource != "auto") && ($xgwSource != "usb") && ($xgwSource != "registry")) do={ :error "Use auto, usb or registry" }
     :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Set an explicit release version" }
     :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Invalid GitHub owner/repository" }
+    :if ([:len $xgwPin] > 0) do={
+      :local prefix ($xgwVersion . "@")
+      :local n [:len $prefix]
+      :if (([:len $xgwPin] != ($n + 136)) || ([:pick $xgwPin 0 $n] != $prefix)) do={ :error "Release pin version or length mismatch" }
+      :set xgwDigest [:pick $xgwPin $n ($n + 71)]
+      :set xgwImageID [:pick $xgwPin ($n + 72) [:len $xgwPin]]
+      :if (([:pick $xgwPin ($n + 71) ($n + 72)] != "@") || (!($xgwDigest~"^sha256:[0-9a-f]+\$")) || (!($xgwImageID~"^[0-9a-f]+\$"))) do={ :error "Invalid release image pin" }
+    }
 
     # Discover writable storage independently of the offline TAR.
     :local xgwDiskCount 0
@@ -68,7 +83,8 @@
       :set xgwSource "registry"
       :set xgwUSB $xgwDisk
     }
-    :local xgwImage ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)
+    :if (($xgwSource = "registry") && ($xgwDigest = "")) do={ :error "Registry image requires the verified release command; use release notes or verified offline TAR" }
+    :local xgwImage ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion . "@" . $xgwDigest)
     :local xgwBase ($xgwUSB . "/xgw")
     :local xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
 
@@ -264,6 +280,17 @@
     :if ([/container get $ct stopped] != true) do={ :error "Extraction timeout; inspect /container print" }
     :local tag [:tostr [/container get $ct tag]]
     :if (($tag != $xgwVersion) && ([:pick $tag ([:len $tag] - [:len $xgwVersion] - 1) [:len $tag]] != (":" . $xgwVersion))) do={ :error "Unexpected image tag; container not started" }
+    :if (([:tostr [/container get $ct os]] != "linux") || ([:tostr [/container get $ct arch]] != "arm64")) do={ :error "Unexpected image platform" }
+    :if ($xgwSource = "registry") do={
+      :local expectedTag ("ghcr.io/" . $xgwRepository . "@" . $xgwDigest . ":" . $xgwVersion)
+      :if ($tag != $expectedTag) do={ :error "Unexpected image digest tag" }
+    }
+    :if ($xgwImageID != "") do={
+      :if ([:tostr [/container get $ct image-id]] != $xgwImageID) do={ :error "Unexpected image config ID" }
+      :put "XGW-IMAGE-ID-OK"
+    } else={
+      :put "XGW: offline TAR; verify SHA512SUMS on trusted computer before import"
+    }
     /container start $ct
     :local handoff ($xgwBase . "/state/web/install-password.txt")
     :set wait 0

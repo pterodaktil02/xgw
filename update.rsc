@@ -6,6 +6,13 @@
   :local xgwCheckOnly false
   :local xgwRepository "pterodaktil02/xgw"
   :local xgwVersion "0.9.3"
+  # One-shot release pin, supplied by the SHA-512 verified Terminal command.
+  :global xgwReleasePin
+  :local xgwPin ""
+  :if ([:typeof $xgwReleasePin] = "str") do={ :set xgwPin $xgwReleasePin }
+  :set xgwReleasePin ""
+  :local xgwDigest ""
+  :local xgwImageID ""
   # Default auto: prefer matching TAR beside update.rsc; otherwise use registry.
   :local xgwBase ""
   :local xgwTar ""
@@ -22,6 +29,14 @@
     :if (!($xgwVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Set an explicit release version" }
     :if (($xgwSource != "auto") && ($xgwSource != "usb") && ($xgwSource != "registry")) do={ :error "Use auto, usb or registry" }
     :if (!($xgwRepository~"^[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*\$")) do={ :error "Invalid GitHub owner/repository" }
+    :if ([:len $xgwPin] > 0) do={
+      :local prefix ($xgwVersion . "@")
+      :local n [:len $prefix]
+      :if (([:len $xgwPin] != ($n + 136)) || ([:pick $xgwPin 0 $n] != $prefix)) do={ :error "Release pin version or length mismatch" }
+      :set xgwDigest [:pick $xgwPin $n ($n + 71)]
+      :set xgwImageID [:pick $xgwPin ($n + 72) [:len $xgwPin]]
+      :if (([:pick $xgwPin ($n + 71) ($n + 72)] != "@") || (!($xgwDigest~"^sha256:[0-9a-f]+\$")) || (!($xgwImageID~"^[0-9a-f]+\$"))) do={ :error "Invalid release image pin" }
+    }
     :if ($xgwSource != "registry") do={
       :local xgwMatches 0
       :foreach d in=[/disk find where fs=ext4 and mount-read-only=no] do={
@@ -50,6 +65,8 @@
       :if (($xgwMatches > 1) || (($xgwSource = "usb") && ($xgwMatches != 1))) do={ :error "Expected exactly one matching ARM64 TAR beside update.rsc" }
       :if ($xgwMatches = 1) do={ :set xgwSource "usb" } else={ :set xgwSource "registry" }
     }
+    :if (($xgwSource = "registry") && ($xgwDigest = "")) do={ :error "Registry image requires the verified release command; use release notes or verified offline TAR" }
+    :local image ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion . "@" . $xgwDigest)
     :set old [/container find where name="xgw"]
     :if ([:len $old] != 1) do={ :error "Expected a single xgw container; 0.9.0 and older require clean installation" }
     :local oldTag [:tostr [/container get $old tag]]
@@ -103,12 +120,11 @@
     :put ("XGW-UPDATE-SOURCE|" . $xgwSource)
     :put ("XGW-UPDATE-DATA|" . $xgwBase)
     :put ("XGW-UPDATE-ROOT|" . $xgwRoot)
-    :if ($xgwSource = "usb") do={ :put ("XGW-UPDATE-TAR|" . $xgwTar) } else={ :put ("XGW-UPDATE-IMAGE|ghcr.io/" . $xgwRepository . ":" . $xgwVersion) }
+    :if ($xgwSource = "usb") do={ :put ("XGW-UPDATE-TAR|" . $xgwTar) } else={ :put ("XGW-UPDATE-IMAGE|" . $image) }
     :put "XGW-UPDATE-PREFLIGHT-OK"
     :if ($xgwCheckOnly = true) do={ :return true }
     :put "XGW: extracting new image, old container remains running"
     :if ($xgwSource = "registry") do={
-      :local image ("ghcr.io/" . $xgwRepository . ":" . $xgwVersion)
       /container add name=$xgwNext remote-image=$image check-certificate=yes interface=$veth root-dir=$xgwRoot mountlists=$mounts envlists=$envs dns=$dns logging=yes start-on-boot=no restart-policy=no
     } else={
       /container add name=$xgwNext file=$xgwTar interface=$veth root-dir=$xgwRoot mountlists=$mounts envlists=$envs dns=$dns logging=yes start-on-boot=no restart-policy=no
@@ -120,6 +136,17 @@
     :if ([/container get $next stopped] != true) do={ :error "Extraction timeout; old container untouched" }
     :local tag [:tostr [/container get $next tag]]
     :if (($tag != $xgwVersion) && ([:pick $tag ([:len $tag] - [:len $xgwVersion] - 1) [:len $tag]] != (":" . $xgwVersion))) do={ :error "Unexpected image tag; old container untouched" }
+    :if (([:tostr [/container get $next os]] != "linux") || ([:tostr [/container get $next arch]] != "arm64")) do={ :error "Unexpected image platform" }
+    :if ($xgwSource = "registry") do={
+      :local expectedTag ("ghcr.io/" . $xgwRepository . "@" . $xgwDigest . ":" . $xgwVersion)
+      :if ($tag != $expectedTag) do={ :error "Unexpected image digest tag" }
+    }
+    :if ($xgwImageID != "") do={
+      :if ([:tostr [/container get $next image-id]] != $xgwImageID) do={ :error "Unexpected image config ID" }
+      :put "XGW-IMAGE-ID-OK"
+    } else={
+      :put "XGW: offline TAR; verify SHA512SUMS on trusted computer before import"
+    }
     :put "XGW: disabling diversion and switching containers"
     :if ([:len $gate] = 1) do={ /ip firewall mangle disable $gate }
     :local xgwClean false

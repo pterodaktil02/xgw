@@ -38,12 +38,18 @@ class TrafficTests(unittest.TestCase):
 
 class ReleaseTests(unittest.TestCase):
     def test_prereleases_numeric_and_assets(self):
+        import hashlib
+        from release_check import SCRIPT_NAMES
+        tag="v0.9.10"
+        data=json.dumps({"schema":2,"tag":tag,"image_digest":"sha256:"+"d"*64,"image_id":"c"*64,"scripts":{name:{"sha512":"a"*128,"size":123} for name in SCRIPT_NAMES}}).encode()
         def release(v,draft=False,assets=True):
-            return {"tag_name":"v"+v,"draft":draft,"prerelease":True,"assets":[{"name":"update.rsc"},{"name":f"xgw-{v}-arm64-install.zip"}] if assets else []}
-        r=select_release([release("0.9.2"),release("0.9.10"),release("99.0.0",True),release("1.0.0",assets=False)])
+            return {"tag_name":"v"+v,"draft":draft,"prerelease":True,"immutable":True,"assets":[{"name":"update.rsc","size":123},{"name":f"xgw-{v}-arm64-install.zip"},{"name":"release-integrity.json","size":len(data),"digest":"sha256:"+hashlib.sha256(data).hexdigest()}] if assets else []}
+        r=select_release([release("0.9.2"),release("0.9.10"),release("99.0.0",True),release("1.0.0",assets=False)],lambda t:data)
         self.assertEqual(r["available"],"0.9.10")
-        self.assertTrue(r["newer"] and r["beta"])
+        self.assertTrue(r["newer"] and r["beta"] and r["immutable"])
         self.assertIn("https://raw.githubusercontent.com/pterodaktil02/xgw/v0.9.10/update.rsc",r["command"])
         self.assertIn("check-certificate=yes",r["command"])
         self.assertIsNone(select_release([release("0.9.1")])["command"])
-        with self.assertRaises(ValueError):fetch_command('v1";bad',"update.rsc")
+        self.assertIsNone(select_release([release("0.9.10")],lambda t:data+b" ")["command"])
+        self.assertIsNone(select_release([release("0.9.10")])["command"])
+        with self.assertRaises(ValueError):fetch_command('v1";bad',"update.rsc","a"*128,123)
