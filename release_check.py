@@ -16,7 +16,7 @@ def version(tag):
     m = TAG.fullmatch(tag) if isinstance(tag,str) else None
     return tuple(map(int,m.groups())) if m else None
 
-SCRIPT_NAMES = ("install.rsc", "update.rsc", "rollback.rsc")
+SCRIPT_NAMES = ("install.rsc", "update.rsc", "rollback.rsc", "cleanup.rsc")
 MAX_SCRIPT = 60 * 1024  # RouterOS file contents is limited; never hash a prefix.
 MAX_MANIFEST = 8192
 HASH512 = re.compile(r"[0-9a-f]{128}\Z")
@@ -36,7 +36,7 @@ def fetch_command(tag, filename, sha512, size, *, image_digest=None, image_id=No
         not isinstance(sha512,str) or not HASH512.fullmatch(sha512) or
         type(size) is not int or not 1 <= size <= MAX_SCRIPT):
         raise ValueError("Invalid asset integrity metadata")
-    if filename != "rollback.rsc":
+    if filename in ("install.rsc", "update.rsc"):
         pin=image_pin(tag,image_digest,image_id)
         init='  :global xgwReleasePin\n  :set xgwReleasePin ""\n'
         handoff=f'    :set xgwReleasePin "{pin}"\n'
@@ -60,25 +60,31 @@ def fetch_command(tag, filename, sha512, size, *, image_digest=None, image_id=No
             +cleanup+'  } do={ '+failed_cleanup+':put ("XGW-FETCH-ERROR|" . $fetchError) }\n}')
 
 
-def rollback_command():
-    """The expected rollback script is part of THIS installed image."""
+def local_script_command(filename):
+    """The expected maintenance script is part of THIS installed image."""
+    if filename not in ("rollback.rsc", "cleanup.rsc"): return None
     try:
-        data=Path(__file__).with_name("rollback.rsc").read_bytes()
-        return fetch_command("v"+VERSION,"rollback.rsc",hashlib.sha512(data).hexdigest(),len(data))
+        data=Path(__file__).with_name(filename).read_bytes()
+        return fetch_command("v"+VERSION,filename,hashlib.sha512(data).hexdigest(),len(data))
     except (OSError,ValueError):
         return None
 
+
+def rollback_command():
+    return local_script_command("rollback.rsc")
+
+def cleanup_command():
+    return local_script_command("cleanup.rsc")
 
 def parse_manifest(data, tag):
     if not isinstance(data,bytes) or len(data)>MAX_MANIFEST:
         raise ValueError("Invalid checksum manifest")
     manifest=json.loads(data)
     if (not isinstance(manifest,dict) or manifest.get("schema") != 2 or
-        manifest.get("tag") != tag or set(manifest.get("scripts",{})) != set(SCRIPT_NAMES)):
+        manifest.get("tag") != tag or set(manifest.get("scripts",{})) not in (set(SCRIPT_NAMES),set(SCRIPT_NAMES)-{"cleanup.rsc"})):
         raise ValueError("Invalid checksum manifest")
     image_pin(tag,manifest.get("image_digest"),manifest.get("image_id"))
-    for name in SCRIPT_NAMES:
-        meta=manifest["scripts"][name]
+    for name,meta in manifest["scripts"].items():
         if not isinstance(meta,dict) or set(meta)!={"sha512","size"}:
             raise ValueError("Invalid checksum manifest")
         fetch_command(tag,name,meta["sha512"],meta["size"],image_digest=manifest["image_digest"],image_id=manifest["image_id"])

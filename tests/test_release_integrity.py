@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from release_check import (VERSION, SCRIPT_NAMES, MAX_SCRIPT, fetch_command, parse_manifest,
-                           select_release, rollback_command, ReleaseRedirect)
+                           select_release, rollback_command, cleanup_command, ReleaseRedirect)
 
 ROOT=Path(__file__).parent.parent
 LOCAL_ID="sha256:"+"c"*64
@@ -71,6 +71,14 @@ class IntegrityTests(unittest.TestCase):
         data=(ROOT/'rollback.rsc').read_bytes()
         cmd=rollback_command();self.assertIn(hashlib.sha512(data).hexdigest(),cmd);self.assertNotIn('xgwReleasePin',cmd)
         with patch('release_check.Path.read_bytes',side_effect=OSError):self.assertIsNone(rollback_command())
+
+    def test_cleanup_hash_from_local_image(self):
+        data=(ROOT/'cleanup.rsc').read_bytes()
+        cmd=cleanup_command()
+        self.assertIn(hashlib.sha512(data).hexdigest(),cmd)
+        self.assertIn('cleanup.rsc',cmd)
+        self.assertNotIn('xgwReleasePin',cmd)
+        with patch('release_check.Path.read_bytes',side_effect=OSError):self.assertIsNone(cleanup_command())
 
     def test_missing_image_pin_prevents_registry_command(self):
         for name in ('install.rsc','update.rsc'):

@@ -25,7 +25,7 @@ COPY traffic-nft.sh /usr/local/bin/xgw-traffic-setup
 COPY geo-manager.py /usr/local/bin/xgw-geo
 COPY geo-settings.example.json policy.example.json policy-profiles.example.json router-settings.example.json /usr/local/share/xgw/
 COPY compile-policy.py make-config.py policy_model.py router_policy.py subscriptions.py telemetry.py release_check.py geo_browser.py bench-geodata.py /usr/local/share/xgw/
-COPY rollback.rsc /usr/local/share/xgw/rollback.rsc
+COPY rollback.rsc cleanup.rsc /usr/local/share/xgw/
 COPY web/ /usr/local/share/xgw/web/
 COPY web-panel.py /usr/local/bin/xgw-web
 RUN chmod 0755 /usr/local/bin/xgw-entrypoint /usr/local/bin/xgw-traffic-setup /usr/local/bin/xgw-geo /usr/local/bin/xgw-web

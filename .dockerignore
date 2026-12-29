@@ -27,3 +27,5 @@
 !bench-geodata.py
 
 !rollback.rsc
+
+!cleanup.rsc

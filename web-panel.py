@@ -33,7 +33,7 @@ from policy_model import LOCAL_DEFAULTS, editable_policy, ordered_rules, PolicyE
 from router_policy import validate_plan, digest, prepare_rsc, status_rsc, gate_status_rsc, devices_rsc, router_settings, render_target, configured_plan, make_plan, scripts, bootstrap_check_rsc, bootstrap_rsc, wizard_action_rsc, enabled_plan
 from telemetry import Traffic, PERIODS
 from geo_browser import GeoBrowser, GeoBrowseError, GeoBusy, asset_signature
-from release_check import VERSION, ReleaseCheck, rollback_command
+from release_check import VERSION, ReleaseCheck, rollback_command, cleanup_command
 from subscriptions import MAX_BYTES, MAX_SOURCES, KNOWN_SCHEMES, SUPPORTED_SCHEMES, https_url, SubscriptionError, download_subscription, subscription_nodes
 GEN = runpy.run_path(str(BASE/"make-config.py"))
 G = runpy.run_path(str(Path("/usr/local/bin/xgw-geo") if HERE == Path("/usr/local/bin") else BASE/"geo-manager.py"))
@@ -654,7 +654,7 @@ class Store:
             resume=None
             if confirmed and router_matches and not router_tx and geo.get("core_ready") and active_matches and enabled_plan(confirmed):
                 resume=scripts(confirmed,confirmed).get("router-enable.rsc")
-            return {"version":VERSION,"rollback_command":rollback_command(),"upgrade_pending":bool(read(self.state/"upgrade-pending.json")),"resume_command":resume,"geo":geo,"active":data,"policy":draft,"locals":LOCAL_DEFAULTS,
+            return {"version":VERSION,"rollback_command":rollback_command(),"cleanup_command":cleanup_command(),"upgrade_pending":bool(read(self.state/"upgrade-pending.json")),"resume_command":resume,"geo":geo,"active":data,"policy":draft,"locals":LOCAL_DEFAULTS,
                 "managed_apply":self.managed,"active_matches_settings":active_matches,"active_sources_match":sources_match,"xray_matches_settings":xray_matches,"has_active_policy":active_policy is not None,"router_matches_settings":router_matches,"router_desired_generation":desired_plan["generation"],"router_candidate":router_item,"router_transaction":router_tx,"mode":self.mode,"router_target":self.router,
                 "sources":source_summary(sources,self.source_meta()),"source_settings":self.source_settings(),"settings":view,"settings_error":settings_error,
                 "draft_matches_latest":self.latest_matches_settings(latest),

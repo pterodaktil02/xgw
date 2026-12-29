@@ -1,5 +1,5 @@
 # XGW updater from GitHub Container Registry (USB TAR fallback). RouterOS 7.25+, ARM64.
-# Select matching local release automatically, otherwise use versioned GHCR. Back up /state and /config first.
+# Select matching local release automatically, otherwise use pinned GHCR. Snapshot stopped data before switching.
 {
   :local xgwUSB ""
   :local xgwSource "auto"
@@ -70,6 +70,13 @@
     :set old [/container find where name="xgw"]
     :if ([:len $old] != 1) do={ :error "Expected a single xgw container; 0.9.0 and older require clean installation" }
     :local oldTag [:tostr [/container get $old tag]]
+    :local oldVersion $oldTag
+    :local colon [:find $oldVersion ":"]
+    :while ([:typeof $colon] = "num") do={
+      :set oldVersion [:pick $oldVersion ($colon + 1) [:len $oldVersion]]
+      :set colon [:find $oldVersion ":"]
+    }
+    :if (!($oldVersion~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Unknown existing XGW version" }
     :if (($oldTag = $xgwVersion) || ([:pick $oldTag ([:len $oldTag] - [:len $xgwVersion] - 1) [:len $oldTag]] = (":" . $xgwVersion))) do={ :error "Requested version already installed" }
     :if ([/container get $old running] != true) do={ :error "Current container must be running" }
     :local veth [/container get $old interface]
@@ -109,7 +116,10 @@
     :if (([:len [/file find where name=$statePath and type="directory"]] != 1) || ([:len [/file find where name=$configPath and type="directory"]] != 1)) do={ :error "Existing XGW data directories missing" }
     :local oldRoot [:tostr [/container get $old root-dir]]
     :if ([:pick $oldRoot 0 1] = "/") do={ :set oldRoot [:pick $oldRoot 1 [:len $oldRoot]] }
-    :if ([:pick $oldRoot 0 ([:len $xgwBase] + 1)] != ($xgwBase . "/")) do={ :error "Existing root directory is outside XGW data directory" }
+    :if ($oldRoot != ($xgwBase . "/root-v" . $oldVersion)) do={ :error "Unexpected existing XGW root directory" }
+    :local backup ($xgwBase . "/backup-to-v" . $xgwVersion)
+    :if ([:len [/file find where name=$backup]] != 0) do={ :error "Upgrade backup already exists; preserve or move it before retry" }
+    :put ("XGW-UPDATE-BACKUP|" . $backup)
     :set xgwRoot ($xgwBase . "/root-v" . $xgwVersion)
     :local absRoot ("/" . $xgwRoot)
     :if (([:len [/container find where name=$xgwNext or name=$xgwPrev or root-dir=$xgwRoot or root-dir=$absRoot]] + [:len [/file find where name=$xgwRoot]]) > 0) do={ :error "Upgrade target already exists; inspect first" }
@@ -171,6 +181,38 @@
     :set wait 0
     :while (($wait < 30) && ([/container get $old stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
     :if ([/container get $old stopped] != true) do={ :error "Old container stop timeout" }
+    # Both persistent trees are quiescent; do not copy live SQLite/Geo state.
+    # A completion marker is written only after the copies and inventory checks.
+    :put "XGW: copying stopped config and state; please wait"
+    /file add name=$backup type=directory
+    :foreach part in=[:toarray "config,state"] do={
+      :local src ($xgwBase . "/" . $part)
+      :local dst ($backup . "/" . $part)
+      /file copy [find where name=$src] name=$dst
+      :if ([:len [/file find where name=$dst and type="directory"]] != 1) do={ :error "Backup directory missing" }
+      :local prefix ($src . "/")
+      :local files 0
+      :foreach f in=[/file find] do={
+        :local n [:tostr [/file get $f name]]
+        :if ([:pick $n 0 [:len $prefix]] = $prefix) do={
+          :local copyName ($dst . [:pick $n [:len $src] [:len $n]])
+          :local copied [/file find where name=$copyName]
+          :if ([:len $copied] != 1) do={ :error "Backup entry missing" }
+          :if ([/file get $f type] != [/file get $copied type]) do={ :error "Backup entry type mismatch" }
+          :if ([/file get $f type] != "directory") do={
+            :if ([/file get $f size] != [/file get $copied size]) do={ :error "Backup file size mismatch" }
+          }
+          :set files ($files + 1)
+        }
+      }
+      :put ("XGW-BACKUP-COPIED|" . $part . "|" . $files)
+    }
+    :local marker ($backup . "/complete.txt")
+    :local mark ("XGW-BACKUP|from=" . $oldVersion . "|to=" . $xgwVersion . "|date=" . [/system clock get date] . "|time=" . [/system clock get time])
+    /file add name=$marker type=file
+    /file set [find where name=$marker] contents=$mark
+    :if ([/file get [find where name=$marker] contents] != $mark) do={ :error "Backup marker write failed" }
+    :put ("XGW-BACKUP-OK|" . $backup)
     # The saved RouterOS report predates gate shutdown and is no longer valid.
     :local stale [/file find where name=($statePath . "/web/router-observed.json")]
     :if ([:len $stale] = 1) do={ /file remove $stale }
@@ -185,6 +227,7 @@
     /container set $next start-on-boot=$oldBoot
     :put ("XGW: previous container kept as " . $xgwPrev)
     :put "XGW: open panel and verify Xray. Gate remains disabled until manual confirmation."
+    :put "XGW: after verification run the cleanup command from Updates; keep the immediate previous container."
     :put "XGW-UPDATE-STARTED"
   } do={
     :put ("XGW-UPDATE-ERROR|" . $xgwError)
@@ -196,9 +239,10 @@
           :local wait 0
           :while (($wait < 30) && ([/container get $next stopped] != true)) do={ :delay 2s; :set wait ($wait + 1) }
           :if ([/container get $next stopped] != true) do={ :error "New container not stopped; manual recovery required" }
-          /container set $next name=$xgwNext
+          :if ([/container get $next name] != $xgwNext) do={ /container set $next name=$xgwNext }
         }
-        /container set $old name=xgw start-on-boot=$oldBoot
+        :if ([/container get $old name] != "xgw") do={ /container set $old name=xgw }
+        /container set $old start-on-boot=$oldBoot
         :if ([/container get $old stopped] = true) do={ /container start $old }
         :put "XGW-ROLLBACK-REQUESTED; verify old core, gate is disabled"
       } do={ :put ("XGW-ROLLBACK-ERROR|" . $rollbackError) }

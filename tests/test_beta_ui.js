@@ -10,6 +10,8 @@ assert(!html.includes('button id="access"'));
 assert(html.indexOf('Забыли пароль?')<html.indexOf('id="app"'));
 assert(js.includes('/api/traffic?period='));
 assert(js.includes('state.resume_command'));
+assert(js.includes('state.cleanup_command'));
+assert(js.includes('Новая версия проверена?'));
 assert(js.includes("api('/api/updates')"));
 assert(js.includes('access-workflow'));
 assert(js.includes('passwordPanel()'));

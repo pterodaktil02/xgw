@@ -380,12 +380,16 @@ function updates(){
     r?.checked&&!r.newer?el('p',{class:'muted'},'Более нового готового выпуска не найдено.'):null,
     !r?el('p',{class:'muted'},'Проверьте GitHub, чтобы найти новый выпуск. Обновления не выполняются автоматически.'):null,
     updateBusy?el('p',{class:'muted'},'Проверка GitHub…'):null,
-    r?.newer?el('div',{class:'notice warn'},'Перед переключением сохраните /config и /state при остановленном контейнере и снова запустите старый экземпляр. После обновления LAN останется выключенным.'):null,
+    r?.newer?el('div',{class:'notice warn'},'Установщик сохранит копию /config и /state после остановки старого контейнера. Проверьте свободное место и сохраните важные данные отдельно. После обновления LAN останется выключенным.'):null,
     r?.newer&&!r.immutable?el('p',{class:'subtle'},'Выпуск не отмечен GitHub как неизменяемый. SHA-512 проверяет целостность, но не независимую подпись автора.'):null,
     r?.newer?el('div',{class:'actions'},btn('Команда обновления MikroTik',()=>textDialog('Загрузка и запуск update.rsc',r.command),'primary',!r.command||state.job.state==='building'||!!state.router_transaction),el('a',{class:'button secondary',href:r.release_url,target:'_blank',rel:'noopener noreferrer'},'Выпуск на GitHub')):null)),
     panel('Откат версии',el('div',{class:'workflow'},el('p',{},'Предыдущий контейнер сохраняется. Откат не восстанавливает автоматически общие данные /state и /config. При необходимости восстановите резервную копию до запуска старой версии.'),
     btn('Команда отката MikroTik',()=>textDialog('Откат контейнера', state.rollback_command),'secondary',!state.rollback_command),
-    el('p',{class:'subtle'},'Без сети импортируйте rollback.rsc из установочного ZIP. Gate после отката остаётся выключенным.'))));
+    el('p',{class:'subtle'},'Без сети импортируйте rollback.rsc из установочного ZIP. Gate после отката остаётся выключенным.'))),
+    panel('Очистка старых версий',el('div',{class:'workflow'},
+    el('p',{},'После проверки Xray и LAN оставьте только предыдущий контейнер для отката. Резервные копии config/state и неизвестные каталоги не удаляются.'),
+    btn('Команда очистки MikroTik',()=>{if(confirm('Новая версия проверена? Команда удалит старые остановленные контейнеры XGW, кроме непосредственного предыдущего.'))textDialog('Очистка старых контейнеров',state.cleanup_command)},'secondary',!state.cleanup_command||!state.geo?.core_ready||!!state.upgrade_pending||!!state.router_transaction),
+    el('p',{class:'subtle'},'Без сети импортируйте cleanup.rsc из установочного ZIP только после проверки новой версии.'))));
 }
 async function checkUpdates(){
   if(updateBusy)return;updateBusy=true;updates();

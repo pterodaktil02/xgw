@@ -99,6 +99,36 @@ class InstallTests(unittest.TestCase):
         self.assertIn('XGW-ROLLBACK-REQUESTED',src)
         self.assertIn('[:len [/ip firewall mangle find where comment="XGW-LAN gate" or jump-target="xgw-lan"]]',src)
 
+    def test_backup_copies_only_after_stop_and_before_start(self):
+        src=(ROOT/'update.rsc').read_text()
+        self.assertLess(src.index('Upgrade backup already exists'),src.index('/container add name=$xgwNext'))
+        self.assertLess(src.index('Old container stop timeout'),src.index('/file copy [find where name=$src]'))
+        self.assertLess(src.index('/file copy [find where name=$src]'),src.index('Backup file size mismatch'))
+        self.assertLess(src.index('Backup file size mismatch'),src.index('/file add name=$marker'))
+        self.assertLess(src.index('XGW-BACKUP-OK'),src.index('/container start $next'))
+        self.assertIn('config,state',src)
+        self.assertIn('Backup marker write failed',src)
+        self.assertIn('XGW-ROLLBACK-REQUESTED',src)
+        self.assertNotIn('/file remove $backup',src)
+
+    def test_cleanup_protects_active_and_immediate_previous(self):
+        src=(ROOT/'cleanup.rsc').read_text()
+        delete=src.index('/container remove $c')
+        for guard in ('Current XGW must be running','Immediate previous container missing',
+                      'Immediate rollback root invalid','Complete immediate backup required',
+                      'Backup does not match immediate rollback','Unexpected old root:',
+                      'Shared root:', 'Root overlaps a mount:', '$c != $keepID',
+                      'Container status changed; cleanup stopped'):
+            self.assertLess(src.index(guard),delete)
+        self.assertNotIn('/file remove',src)
+        self.assertNotIn('/container stop',src)
+        self.assertNotIn('/ip firewall',src)
+        self.assertIn('XGW-CLEANUP-ROOT-REMAINS',src)
+        self.assertLess(src.index('if ($xgwCheckOnly = true)'),delete)
+        self.assertIn('cleanup.rsc',(ROOT/'Dockerfile').read_text())
+        self.assertIn('!cleanup.rsc',(ROOT/'.dockerignore').read_text())
+        self.assertIn('cleanup.rsc',(ROOT/'.github/workflows/release.yml').read_text())
+
     def test_rollback_preserves_data_and_never_activates(self):
         src=(ROOT/'rollback.rsc').read_text()
         self.assertLess(src.index('/ip firewall mangle disable $gate'),src.index('/container stop $current'))

@@ -69,13 +69,13 @@ jobs:
           LOCAL_ID: ${{ steps.image.outputs.local_id }}
         run: |
           sha256sum -c "xgw-$VERSION-arm64.tar.sha256"
-          git diff --exit-code HEAD -- install.rsc update.rsc rollback.rsc
+          git diff --exit-code HEAD -- install.rsc update.rsc rollback.rsc cleanup.rsc
           python3 release-integrity.py "$GITHUB_REF_NAME" "$DIGEST" "$LOCAL_ID" "$RUNNER_TEMP/xgw-manifest.json"
           sha512sum -c SHA512SUMS
           git archive --format=zip --output="xgw-$VERSION-source.zip" HEAD
           python3 -m zipfile -c "xgw-$VERSION-arm64-install.zip" \
             "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc rollback.rsc INSTALL.md README.md LICENSE SECURITY.md release-integrity.json SHA512SUMS "xgw-$VERSION-source.zip"
+            install.rsc update.rsc rollback.rsc cleanup.rsc INSTALL.md README.md LICENSE SECURITY.md release-integrity.json SHA512SUMS "xgw-$VERSION-source.zip"
           python3 -m zipfile -t "xgw-$VERSION-arm64-install.zip"
       - name: Publish release files
         env:
@@ -86,7 +86,7 @@ jobs:
             --title "XGW $VERSION Beta" --notes-file release-notes.md \
             "xgw-$VERSION-arm64-install.zip" \
             "xgw-$VERSION-arm64.tar" "xgw-$VERSION-arm64.tar.sha256" \
-            install.rsc update.rsc rollback.rsc INSTALL.md LICENSE SECURITY.md release-integrity.json SHA512SUMS
+            install.rsc update.rsc rollback.rsc cleanup.rsc INSTALL.md LICENSE SECURITY.md release-integrity.json SHA512SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false
       - name: Advance public installation channel
         run: |
