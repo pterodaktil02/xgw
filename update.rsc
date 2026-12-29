@@ -190,7 +190,13 @@
       :local dst ($backup . "/" . $part)
       :local started [:timestamp]
       :local prefix ($src . "/")
-      :local items [/file print as-value where name~("^" . $prefix)]
+      :local items [:toarray ""]
+      :foreach f in=[/file print as-value] do={
+        :local n ($f->"name")
+        :if ([:pick $n 0 [:len $prefix]] = $prefix) do={
+          :set ($items->[:len $items]) $f
+        }
+      }
       :local dirs 0
       :local files 0
       :local bytes 0
@@ -239,7 +245,14 @@
       }
 
       :local inventory [:toarray ""]
-      :local copied [/file print as-value where name~("^" . $dst . "/")]
+      :local copied [:toarray ""]
+      :local dstPrefix ($dst . "/")
+      :foreach f in=[/file print as-value] do={
+        :local n ($f->"name")
+        :if ([:pick $n 0 [:len $dstPrefix]] = $dstPrefix) do={
+          :set ($copied->[:len $copied]) $f
+        }
+      }
 
       :if ([:len $copied] != [:len $items]) do={
         :error "Backup inventory count mismatch"
@@ -270,7 +283,8 @@
     :if ([/file get [find where name=$marker] contents] != $mark) do={ :error "Backup marker write failed" }
     :put ("XGW-BACKUP-OK|" . $backup)
     # The saved RouterOS report predates gate shutdown and is no longer valid.
-    :local stale [/file find where name=($statePath . "/web/router-observed.json")]
+    :local stalePath ($statePath . "/web/router-observed.json")
+    :local stale [/file find where name=$stalePath]
     :if ([:len $stale] = 1) do={ /file remove $stale }
     /container set $old name=$xgwPrev
     /container set $next name=xgw

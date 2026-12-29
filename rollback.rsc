@@ -17,7 +17,8 @@
       :set colon [:find $tag ":"]
     }
     :if (!($tag~"^[0-9]+[.][0-9]+[.][0-9]+\$")) do={ :error "Unknown active version" }
-    :set previous [/container find where name=("xgw-prev-v" . $tag)]
+    :set previousName ("xgw-prev-v" . $tag)
+    :set previous [/container find where name=$previousName]
     :set failedName ("xgw-failed-v" . $tag)
     :if (([:len $previous] != 1) || ([:len [/container find where name=$failedName]] > 0)) do={ :error "Expected unique previous container and free rollback name" }
     :if ([/container get $previous stopped] != true) do={ :error "Previous container must be stopped" }

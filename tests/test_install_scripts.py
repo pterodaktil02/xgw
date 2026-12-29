@@ -114,8 +114,13 @@ class InstallTests(unittest.TestCase):
         self.assertLess(entry_check, verified)
         self.assertLess(verified, marker)
         self.assertNotIn('/file copy [find where name=$src]', src)
-        self.assertIn(':local items [/file print as-value', src)
-        self.assertIn(':local copied [/file print as-value', src)
+        self.assertIn(':foreach f in=[/file print as-value]', src)
+        self.assertIn(':set ($items->[:len $items]) $f', src)
+        self.assertIn(':set ($copied->[:len $copied]) $f', src)
+        self.assertIn('[:pick $n 0 [:len $prefix]] = $prefix', src)
+        self.assertIn('[:pick $n 0 [:len $dstPrefix]] = $dstPrefix', src)
+        self.assertNotIn(':set items ($items, $f)', src)
+        self.assertNotIn(':set copied ($copied, $f)', src)
         self.assertIn('($f->"type") . "|" . ($f->"size")', src)
         self.assertIn('($inventory->$rel) != $expected', src)
         self.assertIn('Backup directory creation stalled', src)
@@ -177,5 +182,11 @@ class InstallTests(unittest.TestCase):
         self.assertIn('/container set $current start-on-boot=$boot',recovery)
         self.assertIn('XGW-ROLLBACK-RECOVERED',recovery)
         self.assertIn('XGW-ROLLBACK-RECOVERY-ERROR',recovery)
+
+    def test_rollback_uses_precomputed_container_name(self):
+        src=(ROOT/'rollback.rsc').read_text()
+        self.assertIn(':set previousName ("xgw-prev-v" . $tag)',src)
+        self.assertIn('/container find where name=$previousName',src)
+        self.assertNotIn('/container find where name=(',src)
 
 if __name__=='__main__': unittest.main()
