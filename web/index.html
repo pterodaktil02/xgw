@@ -64,8 +64,14 @@
   <div class="form-grid">
     <label>Выход<select id="rule-out"><option value="direct">WAN</option><option value="proxy">Прокси</option><option value="block">Блокировка</option></select></label>
     <label>Сеть<select id="rule-network"><option value="">Любая</option><option>tcp</option><option>udp</option><option>tcp,udp</option></select></label>
-    <label class="wide">Домены / GeoSite<textarea id="rule-domain" rows="3" placeholder="domain:example.org&#10;geosite:cloudflare"></textarea></label>
-    <label class="wide">IP / CIDR / GeoIP<textarea id="rule-ip" rows="3" placeholder="geoip:ru&#10;203.0.113.0/24"></textarea></label>
+    <div class="wide rule-geo-field">
+      <label>Домены / GeoSite<textarea id="rule-domain" rows="3" placeholder="domain:example.org&#10;geosite:cloudflare"></textarea></label>
+      <div class="actions"><button type="button" class="secondary mini" id="rule-geosite">Выбрать GeoSite…</button><div class="actions" id="rule-geosite-links"></div></div>
+    </div>
+    <div class="wide rule-geo-field">
+      <label>IP / CIDR / GeoIP<textarea id="rule-ip" rows="3" placeholder="geoip:ru&#10;203.0.113.0/24"></textarea></label>
+      <div class="actions"><button type="button" class="secondary mini" id="rule-geoip">Выбрать GeoIP…</button><div class="actions" id="rule-geoip-links"></div></div>
+    </div>
     <label class="wide" id="rule-source-label">Источники IP / CIDR<textarea id="rule-source" rows="2"></textarea></label>
     <label>Порты<input id="rule-port" placeholder="443,8000-8100"></label>
     <label>Комментарий<input id="rule-comment" maxlength="200"></label>

@@ -560,19 +560,188 @@ $('bal-strategy').addEventListener('change',syncStrategy);syncStrategy();drawOut
 function rules(){return profile<0?(draft.rules??=[]):(draft.profiles[profile].rules??=[])}
 function change(){dirty=true;render()}
 function profileData(){if(profile<0)return draft;return draft.profiles[profile]}
+// A drop changes only the ordered list in the current draft.
+function reorderRule(list,from,to,after=false){
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=list.length||to>=list.length||from===to)return false;
+  const destination=to+(after?1:0)-(from<to+(after?1:0)?1:0);
+  if(destination===from)return false;
+  const [rule]=list.splice(from,1);list.splice(destination,0,rule);return true;
+}
+let ruleDrag=null;
+function ruleDragHandle(list,rule,row){
+  const handle=el('span',{class:'rule-drag-handle',draggable:'true',title:'Перетащить правило','aria-hidden':'true'},'⋮⋮');
+  const clear=()=>{row.parentElement?.querySelectorAll('.drop-before,.drop-after,.dragging').forEach(e=>e.classList.remove('drop-before','drop-after','dragging'));};
+  handle.addEventListener('dragstart',e=>{
+    ruleDrag={list,rule};e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','xgw-rule');
+    row.classList.add('dragging');
+  });
+  handle.addEventListener('dragend',()=>{clear();ruleDrag=null});
+  row.addEventListener('dragover',e=>{
+    if(ruleDrag?.list!==list||rules()!==list||ruleDrag.rule===rule)return;
+    e.preventDefault();e.dataTransfer.dropEffect='move';
+    const bounds=row.getBoundingClientRect(),after=e.clientY>=bounds.top+bounds.height/2;
+    row.classList.toggle('drop-after',after);row.classList.toggle('drop-before',!after);
+  });
+  row.addEventListener('dragleave',e=>{if(!row.contains(e.relatedTarget))row.classList.remove('drop-before','drop-after')});
+  row.addEventListener('drop',e=>{
+    if(ruleDrag?.list!==list||rules()!==list)return;
+    e.preventDefault();
+    const bounds=row.getBoundingClientRect(),after=e.clientY>=bounds.top+bounds.height/2;
+    const from=list.indexOf(ruleDrag.rule),to=list.indexOf(rule);
+    clear();ruleDrag=null;if(reorderRule(list,from,to,after))change();
+  });
+  return handle;
+}
+function geoSelector(value,kind){
+  const prefix=kind+':',external='ext:'+kind+'.dat:';
+  const low=value.toLowerCase();
+  if(low.startsWith(prefix))return value.slice(prefix.length);
+  if(low.startsWith(external))return value.slice(external.length);
+  return null;
+}
+function geoRuleInput(kind){return $(kind==='geosite'?'rule-domain':'rule-ip')}
+function insertGeoSelector(input,kind,selector){
+  const values=cleanLines(input.value),value=kind+':'+selector;
+  if(!values.some(v=>geoSelector(v,kind)?.toLowerCase()===selector.toLowerCase())){
+    input.value=[...values,value].join('\n');return true;
+  }
+  return false;
+}
+function geoRuleLinks(kind){
+  const input=geoRuleInput(kind),box=$('rule-'+kind+'-links');
+  box.replaceChildren(...cleanLines(input.value).map(value=>{
+    const selector=geoSelector(value,kind);
+    return selector?btn(value,()=>openGeoPicker(kind,selector),'secondary mini geo-link'):null;
+  }).filter(Boolean));
+}
+function openGeoPicker(kind,initial=''){
+  const name=kind==='geosite'?'GeoSite':'GeoIP',input=geoRuleInput(kind),limit=50;
+  let selector=initial.toLowerCase(),listQuery='',reverseQuery='',detailQuery='',onlyMatch=false,
+      offset=0,version=null,sequence=0,loading=false,closed=false,timer=null;
+  const d=el('dialog',{class:'geo-picker','aria-label':'Категории '+name});
+  const status=el('p',{class:'subtle',role:'status','aria-live':'polite'});
+  const tools=el('div',{class:'geo-picker-tools'}),results=el('div',{class:'geo-picker-results'}),footer=el('div',{class:'actions right'});
+  const close=()=>d.close();
+  d.append(el('div',{class:'dialog-head'},el('h2',{},name+' · выбор категории'),btn('Закрыть',close,'quiet')),
+    tools,status,results,footer);
+  document.body.append(d);
+  d.addEventListener('close',()=>{closed=true;sequence++;clearInterval(timer);d.remove()},{once:true});
+  const request=(data)=>api('/api/geo/browse',{kind,...data});
+  const setStatus=(text,error=false)=>{status.textContent=text;status.className=error?'notice error':'subtle'};
+  function submitInput(label,value,onSearch,placeholder){
+    const val=el('input',{type:'search',value,placeholder,maxlength:512});
+    val.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();onSearch(val.value.trim())}});
+    return el('div',{class:'geo-search-row'},field(label,val),btn('Найти',()=>onSearch(val.value.trim())));
+  }
+  function drawTools(){
+    const children=[];
+    if(selector){
+      children.push(el('div',{class:'actions'},btn('← Категории',()=>{selector='';detailQuery='';offset=0;drawTools();loadPage()}),
+        el('strong',{class:'mono'},kind+':'+selector)));
+      children.push(submitInput('Поиск в содержимом',detailQuery,v=>{detailQuery=v;offset=0;loadPage()},kind==='geosite'?'Домен, фрагмент, атрибут':'IP или фрагмент CIDR'));
+      if(reverseQuery){
+        const check=el('input',{type:'checkbox',checked:onlyMatch});
+        check.addEventListener('change',()=>{onlyMatch=check.checked;offset=0;loadPage()});
+        children.push(el('label',{class:'check'},check,'Только записи, совпавшие с '+reverseQuery));
+      }
+    }else{
+      children.push(submitInput('Название категории',listQuery,v=>{listQuery=v;reverseQuery='';offset=0;drawTools();loadPage()},'Например, google'));
+      children.push(submitInput(kind==='geosite'?'Найти категории по домену':'Найти категории по IP',reverseQuery,v=>{reverseQuery=v;listQuery='';offset=0;drawTools();loadPage()},kind==='geosite'?'www.example.org':'203.0.113.5'));
+      if(reverseQuery)children.push(btn('Сбросить обратный поиск',()=>{reverseQuery='';offset=0;drawTools();loadPage()},'quiet'));
+    }
+    tools.replaceChildren(...children);
+  }
+  function openCategory(code){selector=code;detailQuery='';onlyMatch=!!reverseQuery;offset=0;drawTools();loadPage()}
+  function pagination(data){
+    const first=data.total?data.offset+1:0,last=Math.min(data.offset+data.limit,data.total);
+    return el('div',{class:'actions geo-pagination'},btn('←',()=>{offset=Math.max(0,offset-limit);loadPage()},'secondary mini',offset===0),
+      el('span',{class:'muted'},first+'–'+last+' из '+data.total),
+      btn('→',()=>{offset+=limit;loadPage()},'secondary mini',last>=data.total));
+  }
+  function renderPage(data){
+    const tbody=el('tbody');
+    if(!selector){
+      for(const row of data.items)tbody.append(el('tr',{},el('td',{},btn(row.code,()=>openCategory(row.code),'secondary mini geo-code')),
+        el('td',{},row.count),el('td',{},row.reverse?'Флаг reverse_match':'')));
+      results.replaceChildren(data.items.length?el('div',{class:'table-wrap geo-scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{},'Категория'),el('th',{},'Записей'),el('th',{},'Особенности'))),tbody)):el('div',{class:'empty'},'Категории не найдены'));
+      footer.replaceChildren(pagination(data));return;
+    }
+    for(const row of data.items)tbody.append(el('tr',{},el('td',{},row.type),el('td',{class:'mono'},row.value),el('td',{},(row.attributes||[]).join(', '))));
+    const attrs=el('div',{class:'actions'});
+    if(kind==='geosite'&&data.attributes.length){
+      const base=data.category.code,current=selector.split('@').slice(1);
+      const filter=el('select',{'aria-label':'Добавить фильтр по атрибуту'},el('option',{value:''},'Фильтр по атрибуту…'),
+        ...data.attributes.filter(a=>!current.includes(a)).map(a=>el('option',{value:a},'@'+a)));
+      filter.addEventListener('change',()=>{if(filter.value){selector=[base,...current,filter.value].join('@');offset=0;drawTools();loadPage()}});
+      attrs.append(filter);
+      if(current.length)attrs.append(btn('Без фильтра',()=>{selector=base;offset=0;drawTools();loadPage()},'secondary mini'));
+    }
+    if(kind==='geoip'){
+      const inverse=el('input',{type:'checkbox',checked:data.inverse});
+      inverse.addEventListener('change',()=>{selector=(inverse.checked?'!':'')+data.category.code;offset=0;drawTools();loadPage()});
+      attrs.append(el('label',{class:'check'},inverse,'Инвертировать условие (geoip:!…)'));
+    }
+    const note=data.inverse?el('p',{class:'notice warn'},'Инверсия условия: таблица показывает записанные CIDR, а не их дополнение.'):null;
+    results.replaceChildren(el('p',{class:'subtle'},'В категории '+data.category.count+' записей'),attrs,...(note?[note]:[]),
+      data.items.length?el('div',{class:'table-wrap geo-scroll'},el('table',{},el('thead',{},el('tr',{},el('th',{},'Тип'),el('th',{},'Значение'),el('th',{},'Атрибуты'))),tbody)):el('div',{class:'empty'},'Нет записей по заданному фильтру'));
+    footer.replaceChildren(pagination(data),btn('Добавить в правило',async()=>{
+      if(loading||closed)return;
+      const selected=selector,expected=version;
+      loading=true;footer.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{
+        await request({action:'version',version:expected});
+        if(closed||selector!==selected||!$('rule-dialog').open)return;
+        insertGeoSelector(input,kind,selected);geoRuleLinks(kind);close();
+      }catch(e){if(!closed){version=null;offset=0;setStatus(e.message,true);loading=false;await loadPage()}}
+      finally{loading=false}
+    },'primary'));
+  }
+  async function loadPage(){
+    const seq=++sequence;
+    loading=true;setStatus('Читаем активную Geo-базу…');footer.replaceChildren();results.replaceChildren();
+    const action=selector?'records':reverseQuery?'reverse':'categories';
+    const params={action,offset,limit,query:selector?detailQuery:listQuery,match:selector?(onlyMatch?reverseQuery:''):reverseQuery};
+    if(selector)params.category=selector;
+    try{
+      const data=await request(params);
+      if(closed||seq!==sequence)return;
+      if(version&&version!==data.version&&offset){version=data.version;offset=0;return loadPage()}
+      version=data.version;
+      setStatus((data.generation==='builtin'?'Встроенная база':'Активная база')+(data.sha256?' · SHA256 '+data.sha256.slice(0,12):'')+(data.checked_at?' · '+date(data.checked_at):''));
+      renderPage(data);
+    }catch(e){if(!closed&&seq===sequence){setStatus(e.message,true);footer.replaceChildren(btn('Повторить',loadPage));}}
+    finally{if(seq===sequence)loading=false}
+  }
+  d.showModal();drawTools();loadPage();
+  timer=setInterval(async()=>{
+    if(closed||loading)return;
+    if(!csrf){d.close();return}
+    const seq=sequence;
+    try{
+      const data=await request({action:'version'});
+      if(!closed&&!loading&&seq===sequence&&data.version!==version){version=data.version;offset=0;loadPage()}
+    }catch(e){
+      if(!closed&&!loading&&seq===sequence){setStatus(e.message,true);footer.replaceChildren(btn('Повторить',loadPage));version=null}
+    }
+  },8000);
+}
 function routing(){draft.profiles??=[];draft.rules??=[];if(profile>=draft.profiles.length)profile=-1;
 let local=textArea('local-bypass',(draft.local_bypass||[]).join('\n'),8);local.addEventListener('input',()=>{draft.local_bypass=cleanLines(local.value);dirty=true});
 let tabs=el('div',{class:'profile-tabs'},btn('Общий профиль',()=>{profile=-1;render()},profile<0?'secondary active':'secondary'),draft.profiles.map((p,i)=>btn(p.name,()=>{profile=i;render()},profile===i?'secondary active':'secondary')),btn('+ Профиль',()=>{draft.profiles.push({name:'Новый профиль '+(draft.profiles.length+1),sources:[],default:'proxy',rules:[]});profile=draft.profiles.length-1;change()},'secondary'));
 let profileForm=el('div',{class:'form-grid'});if(profile>=0){let p=draft.profiles[profile],n=valueInput('profile-name',p.name),s=textArea('profile-sources',p.sources.join('\n'),2);n.addEventListener('input',()=>{let old=p.name;p.name=n.value;for(const c of draft.service.clients)if(c.profile===old)c.profile=p.name;dirty=true});s.addEventListener('input',()=>{p.sources=cleanLines(s.value);dirty=true});profileForm.append(field('Название',n),field('IP управляемых устройств / подсети',s),btn('Удалить профиль',()=>{if(confirm('Удалить этот профиль из черновика?')){for(const c of draft.service.clients)if(c.profile===p.name)c.profile=null;draft.profiles.splice(profile,1);profile=-1;change()}},'danger'))}let def=outSelect('policy-default',profileData().default||'proxy');def.addEventListener('change',()=>{profileData().default=def.value;dirty=true});profileForm.append(field('Выход по умолчанию',def));
-let body=el('tbody');rules().forEach((r,i)=>{let enabled=el('input',{type:'checkbox',checked:r.enabled!==false,'aria-label':'Правило '+(i+1)});enabled.addEventListener('change',()=>{r.enabled=enabled.checked;change()});let fields=el('div',{class:'row-detail'});for(const k of ['domain','ip','sourceIP','port','network'])if(r[k])fields.append(el('div',{},el('strong',{},({domain:'DOMAIN',ip:'IP',sourceIP:'SRC',port:'PORT',network:'NET'})[k]),Array.isArray(r[k])?r[k].join(' · '):r[k]));
+let body=el('tbody');rules().forEach((r,i)=>{let enabled=el('input',{type:'checkbox',checked:r.enabled!==false,'aria-label':'Правило '+(i+1)});enabled.addEventListener('change',()=>{r.enabled=enabled.checked;change()});let fields=el('div',{class:'row-detail'});for(const k of ['domain','ip','sourceIP','port','network'])if(r[k])fields.append(el('div',{},el('strong',{},({domain:'DOMAIN',ip:'IP',sourceIP:'SRC',port:'PORT',network:'NET'})[k]),Array.isArray(r[k])?r[k].map((value,j)=>{const kind=k==='domain'?'geosite':k==='ip'?'geoip':null,selector=kind&&geoSelector(value,kind);return el('span',{},j?' · ':'',selector?btn(value,()=>{editRule(i);openGeoPicker(kind,selector)},'quiet mini geo-link'):value)}):r[k]));
 let controls=el('div',{class:'row-controls'},btn('↑',()=>{[rules()[i-1],rules()[i]]=[rules()[i],rules()[i-1]];change()},'secondary mini',i===0),btn('↓',()=>{[rules()[i+1],rules()[i]]=[rules()[i],rules()[i+1]];change()},'secondary mini',i===rules().length-1),btn('Изм.',()=>editRule(i),'secondary mini'),btn('Копия',()=>{rules().splice(i+1,0,structuredClone(r));change()},'secondary mini'),btn('×',()=>{if(confirm('Удалить правило?')){rules().splice(i,1);change()}},'danger mini'));
-body.append(el('tr',{class:r.enabled===false?'disabled':''},el('td',{},enabled),el('td',{},i+1),el('td',{},fields,r.comment?el('div',{class:'comment'},r.comment):null),el('td',{},pill(names[r.out],r.out)),el('td',{},controls)))});
+const row=el('tr',{class:r.enabled===false?'disabled':''},el('td',{},enabled),el('td',{},i+1),el('td',{},fields,r.comment?el('div',{class:'comment'},r.comment):null),el('td',{},pill(names[r.out],r.out)),el('td',{},controls));row.firstChild.prepend(ruleDragHandle(rules(),r,row));body.append(row)});
 let table=rules().length?el('div',{class:'table-wrap'},el('table',{},el('thead',{},el('tr',{},...['Вкл.','№','Условия / комментарий','Выход','Действия'].map(t=>el('th',{},t)))),body)):el('div',{class:'empty'},'Нет дополнительных правил. Применяется выход по умолчанию.');
 let grid=el('div',{class:'catalog'});for(const [name,kind,values]of catalog){let details=el('details',{},el('summary',{},'Состав'),el('p',{},values.join(' · ')));grid.append(el('div',{class:'catalog-item'},el('h3',{},name),details,el('div',{class:'actions'},btn('+ WAN',()=>addCatalog(name,kind,values,'direct'),'secondary mini'),btn('+ Прокси',()=>addCatalog(name,kind,values,'proxy'),'secondary mini'))))}
 let importInput=el('input',{type:'file',accept:'application/json,.json',id:'policy-import',hidden:''});importInput.addEventListener('change',async()=>{try{let f=importInput.files[0];if(!f||f.size>256*1024)throw Error('Файл слишком большой');let data=JSON.parse(await f.text());if(!data||typeof data!=='object'||Array.isArray(data))throw Error('Неверная политика');await api('/api/policy',{policy:data});dirty=false;await load(true);message('Политика импортирована в черновик')}catch(e){message(e.message,'error')}});
-$('routing').replaceChildren(panel('Локальные сети напрямую',el('div',{},el('p',{class:'muted'},'Исключения до всех правил. Любую сеть можно изменить или удалить. Удалённые сети обрабатываются обычными правилами.'),field('Сети / IP (по одному на строку)',local),el('p',{class:'subtle'},'Список можно оставить пустым. Адреса самого шлюза, link-local и multicast не туннелируются; IPv6 на RouterOS пока не перехватывается.'),[...(draft.rules||[]),...draft.profiles.flatMap(p=>p.rules||[])].some(r=>r.enabled!==false&&r.out==='direct'&&r.ip?.includes('geoip:private'))?el('div',{class:'notice warn'},'В правилах есть direct для geoip:private. Чтобы отправить частную подсеть в VLESS, проверьте и это правило.'):null),el('div',{class:'actions'},btn('Вернуть список по умолчанию',()=>{draft.local_bypass=[...state.locals];change()}),btn('Подготовить RouterOS',prepareRouter,'primary',!!state.router_transaction))),panel('Профили устройств',el('div',{},tabs,profileForm)),panel('Правила · '+(profile<0?'общий профиль':draft.profiles[profile].name),el('div',{},table,el('p',{class:'subtle'},'Первое совпадение сверху вниз. После списка — выбранный выход по умолчанию.')),btn('+ Добавить правило',()=>editRule(-1),'primary')),panel('Каталог ресурсов',el('div',{},el('p',{class:'subtle'},'Базовый каталог, не исчерпывающий список. Добавление создаёт обычное правило в текущем профиле.'),grid)),el('div',{class:'policy-footer'},policyStatus('routing'),el('div',{class:'actions right'},importInput,btn('Импорт JSON',()=>importInput.click()),btn('Экспорт JSON',()=>downloadJSON(draft,'policy.json')),btn('Сбросить черновик',()=>{if(confirm('Вернуть исходную политику?'))operation(async()=>{await api('/api/policy/reset',{});dirty=false;profile=-1},'Черновик сброшен')}),btn('Сохранить черновик',saveDraft),el('button',{id:'policy-apply-routing',class:'primary',type:'button',on:()=>saveDraft(true,'routing'),disabled:policyApplyBusy()},'Применить правила Xray'))));updatePolicyStatus()}
+$('routing').replaceChildren(panel('Локальные сети напрямую',el('div',{},el('p',{class:'muted'},'Исключения до всех правил. Любую сеть можно изменить или удалить. Удалённые сети обрабатываются обычными правилами.'),field('Сети / IP (по одному на строку)',local),el('p',{class:'subtle'},'Список можно оставить пустым. Адреса самого шлюза, link-local и multicast не туннелируются; IPv6 на RouterOS пока не перехватывается.'),[...(draft.rules||[]),...draft.profiles.flatMap(p=>p.rules||[])].some(r=>r.enabled!==false&&r.out==='direct'&&r.ip?.includes('geoip:private'))?el('div',{class:'notice warn'},'В правилах есть direct для geoip:private. Чтобы отправить частную подсеть в VLESS, проверьте и это правило.'):null),el('div',{class:'actions'},btn('Вернуть список по умолчанию',()=>{draft.local_bypass=[...state.locals];change()}),btn('Подготовить RouterOS',prepareRouter,'primary',!!state.router_transaction))),panel('Профили устройств',el('div',{},tabs,profileForm)),panel('Правила · '+(profile<0?'общий профиль':draft.profiles[profile].name),el('div',{},table,el('p',{class:'subtle'},'Первое совпадение сверху вниз. Перетащите правило за ⋮⋮ или используйте стрелки. После списка — выбранный выход по умолчанию.')),btn('+ Добавить правило',()=>editRule(-1),'primary')),panel('Каталог ресурсов',el('div',{},el('p',{class:'subtle'},'Базовый каталог, не исчерпывающий список. Добавление создаёт обычное правило в текущем профиле.'),grid)),el('div',{class:'policy-footer'},policyStatus('routing'),el('div',{class:'actions right'},importInput,btn('Импорт JSON',()=>importInput.click()),btn('Экспорт JSON',()=>downloadJSON(draft,'policy.json')),btn('Сбросить черновик',()=>{if(confirm('Вернуть исходную политику?'))operation(async()=>{await api('/api/policy/reset',{});dirty=false;profile=-1},'Черновик сброшен')}),btn('Сохранить черновик',saveDraft),el('button',{id:'policy-apply-routing',class:'primary',type:'button',on:()=>saveDraft(true,'routing'),disabled:policyApplyBusy()},'Применить правила Xray'))));updatePolicyStatus()}
 function addCatalog(name,kind,values,out){rules().push({[kind]:values.slice(),out,enabled:true,comment:name});change()}
-function editRule(i){editing=i;let r=i>=0?rules()[i]:{out:'proxy',enabled:true};$('rule-title').textContent=i>=0?'Редактирование правила':'Новое правило';$('rule-out').value=r.out;$('rule-network').value=r.network||'';for(const [id,key]of [['rule-domain','domain'],['rule-ip','ip'],['rule-source','sourceIP']])$(id).value=(r[key]||[]).join('\n');$('rule-port').value=r.port||'';$('rule-comment').value=r.comment||'';$('rule-enabled').checked=r.enabled!==false;$('rule-source-label').hidden=profile>=0;$('rule-dialog').showModal()}
+function editRule(i){editing=i;let r=i>=0?rules()[i]:{out:'proxy',enabled:true};$('rule-title').textContent=i>=0?'Редактирование правила':'Новое правило';$('rule-out').value=r.out;$('rule-network').value=r.network||'';for(const [id,key]of [['rule-domain','domain'],['rule-ip','ip'],['rule-source','sourceIP']])$(id).value=(r[key]||[]).join('\n');$('rule-port').value=r.port||'';$('rule-comment').value=r.comment||'';$('rule-enabled').checked=r.enabled!==false;$('rule-source-label').hidden=profile>=0;for(const kind of ['geosite','geoip'])geoRuleLinks(kind);$('rule-dialog').showModal()}
+for(const kind of ['geosite','geoip']){
+  $('rule-'+kind).addEventListener('click',()=>openGeoPicker(kind));
+  geoRuleInput(kind).addEventListener('input',()=>geoRuleLinks(kind));
+}
 $('rule-cancel').addEventListener('click',()=>$('rule-dialog').close());
 $('rule-form').addEventListener('submit',e=>{e.preventDefault();let r={out:$('rule-out').value,enabled:$('rule-enabled').checked,comment:$('rule-comment').value};for(const [id,k]of [['rule-domain','domain'],['rule-ip','ip'],['rule-source','sourceIP']]){if(k==='sourceIP'&&profile>=0)continue;let vals=cleanLines($(id).value);if(vals.length)r[k]=vals}for(const [id,k]of [['rule-port','port'],['rule-network','network']])if($(id).value.trim())r[k]=$(id).value.trim();if(!['domain','ip','sourceIP','port','network'].some(k=>k in r)){alert('Укажите хотя бы одно условие');return}if(editing<0)rules().push(r);else rules()[editing]=r;$('rule-dialog').close();change()});
 const policyFeedback={};
@@ -648,10 +817,23 @@ async function saveDraft(apply=false,scope='xray'){
   finally{entry.sending=false;updatePolicyStatus();}
 }
 function downloadJSON(obj,name){let u=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)+'\n'],{type:'application/json'}));let a=el('a',{href:u,download:name});a.click();URL.revokeObjectURL(u)}
+function geoIndexText(g){
+  return g.indexing?'Индексация '+g.indexing.kind+' · с '+date(g.indexing.started_at):g.index_error||'Индексация не выполняется';
+}
+setInterval(async()=>{
+  if(tab!=='geo'||!csrf||!$('geo-index-status'))return;
+  try{
+    const next=await api('/api/state');
+    if(tab==='geo'&&$('geo-index-status')){
+      $('geo-index-status').textContent=geoIndexText(next.geo);
+      if($('geo-refresh'))$('geo-refresh').disabled=['checking','indexing','activating'].includes(next.geo.state);
+    }
+  }catch{}
+},5000);
 function geo(){let g=state.geo,s=state.settings;let cards=el('div',{class:'grid two'});for(const k of ['geoip','geosite']){let f=g.files?.[k]||{},status=f.checksum||'нет данных';cards.append(panel(k==='geoip'?'GeoIP':'GeoSite',el('div',{class:'facts'},fact('Размер',mib(f.size)),fact('SHA256',f.sha256),fact('Проверено',date(f.checked_at)),fact('Результат',f.validation),fact('Тестовый тег',f.test_tag)),pill(status,status==='verified'?'good':'warn')))}
 let grid=el('div',{class:'form-grid'},field('Интервал (секунд)',valueInput('geo-int',s.interval_seconds,{type:'number',min:60,max:604800})),el('label',{class:'check'},el('input',{type:'checkbox',id:'geo-auto',checked:s.auto_update}),'Автоматическое обновление'));for(const k of ['geoip','geosite']){grid.append(el('div',{class:'wide'},el('h3',{},k==='geoip'?'GeoIP':'GeoSite')),el('label',{class:'wide'},'URL базы',valueInput(k+'-url',s[k].url)),el('label',{class:'wide'},'URL SHA256 (пусто — без суммы)',valueInput(k+'-checksum',s[k].checksum_url)),field('Тестовый тег',valueInput(k+'-tag',s[k].test_tag)))}
 let save=btn('Сохранить настройки',()=>{let settings={auto_update:$('geo-auto').checked,interval_seconds:Number($('geo-int').value)};for(const k of ['geoip','geosite'])settings[k]={url:$(k+'-url').value.trim(),checksum_url:$(k+'-checksum').value.trim()||null,test_tag:$(k+'-tag').value.trim()};if(Object.values(settings).some(v=>v?.checksum_url===null)&&!confirm('Хотя бы один источник без проверяемой контрольной суммы. Продолжить?'))return;operation(()=>api('/api/geo/settings',{settings}),'Настройки сохранены. Действуют при следующей проверке.')},'primary',!state.settings_editable);
-$('geo').replaceChildren(cards,panel('Обновление',el('div',{},el('div',{class:'facts'},fact('Активная генерация',g.active),fact('Последняя попытка',date(g.last_attempt)),fact('Последний успех',date(g.last_success)),fact('Результат',g.last_result),fact('Ошибка',g.last_error||'Нет')),el('p',{class:'subtle'},'Базы меняются только после проверки. При изменении — короткий перезапуск Xray.' )),btn('Обновить сейчас',()=>operation(()=>api('/api/geo/refresh',{}),'Запрос на обновление отправлен'),'primary',g.state==='checking'||g.state==='activating')),panel('Источники и расписание',el('div',{},state.settings_error?el('p',{class:'error'},state.settings_error):null,grid,el('div',{class:'actions right spacer-top'},save))))}
+$('geo').replaceChildren(cards,panel('Обновление',el('div',{},el('div',{class:'facts'},fact('Активная генерация',g.active),el('div',{id:'geo-index-status',class:'fact'},geoIndexText(g)),fact('Последняя попытка',date(g.last_attempt)),fact('Последний успех',date(g.last_success)),fact('Результат',g.last_result),fact('Ошибка',g.last_error||'Нет')),el('p',{class:'subtle'},'Базы меняются только после проверки. При изменении — короткий перезапуск Xray.' )),el('button',{id:'geo-refresh',type:'button',class:'primary',disabled:['checking','indexing','activating'].includes(g.state),on:()=>operation(()=>api('/api/geo/refresh',{}),'Запрос на обновление отправлен')},'Обновить сейчас')),panel('Источники и расписание',el('div',{},state.settings_error?el('p',{class:'error'},state.settings_error):null,grid,el('div',{class:'actions right spacer-top'},save))))}
 async function previewRsc(release,filename){
   try{
     let response=await fetch('/api/download/'+release+'/'+filename,{credentials:'same-origin',cache:'no-store'});

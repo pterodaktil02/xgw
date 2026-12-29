@@ -858,6 +858,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(req('GET','/api/state',headers={'Cookie':cookie})[0],200)
         self.assertEqual(req('POST','/api/sources',{'sources':'https://example.test/a'},{**hs,'Cookie':cookie})[0],403)
         h={**hs,'Cookie':cookie,'X-CSRF-Token':csrf}
+        geo_request={'kind':'geosite','action':'categories'}
+        self.assertEqual(req('POST','/api/geo/browse',geo_request,hs)[0],401)
+        self.assertEqual(req('POST','/api/geo/browse',geo_request,{**hs,'Cookie':cookie})[0],403)
+        with patch.object(self.store,'browse_geo',return_value={'items':[],'total':0}):
+            code,raw,_=req('POST','/api/geo/browse',geo_request,h)
+            self.assertEqual(code,200)
+            self.assertEqual(json.loads(raw),{'items':[],'total':0})
         self.assertEqual(req('POST','/api/sources',{'sources':'https://example.test/a'},h)[0],200)
         source=self.store.current()['sources'][0]
         selection={'index':1,'id':source['id'],'content_sha256':None,'exclude_names':['Автовыбор'],'manual_disabled':[]}

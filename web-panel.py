@@ -32,6 +32,7 @@ sys.path.insert(0,str(BASE))
 from policy_model import LOCAL_DEFAULTS, editable_policy, ordered_rules, PolicyError
 from router_policy import validate_plan, digest, prepare_rsc, status_rsc, gate_status_rsc, devices_rsc, router_settings, render_target, configured_plan, make_plan, scripts, bootstrap_check_rsc, bootstrap_rsc, wizard_action_rsc, enabled_plan
 from telemetry import Traffic, PERIODS
+from geo_browser import GeoBrowser, GeoBrowseError, GeoBusy, asset_signature
 from release_check import VERSION, ReleaseCheck, fetch_command
 from subscriptions import MAX_BYTES, MAX_SOURCES, KNOWN_SCHEMES, SUPPORTED_SCHEMES, https_url, SubscriptionError, download_subscription, subscription_nodes
 GEN = runpy.run_path(str(BASE/"make-config.py"))
@@ -307,6 +308,7 @@ class Store:
         path=self.config.parent/"router-settings.json"
         self.router=router_settings(read(path)) if path.exists() else None
         self.last_manual_refresh=None
+        self.geo_browser=GeoBrowser()
         self.mode=os.environ.get("XGW_MODE","socks")
         self.lock=threading.RLock()
         self.job={"state":"idle"}
@@ -317,6 +319,35 @@ class Store:
         # A dead web process cannot leave a permanent build lock.
         for p in self.releases.glob(".build-*"):
             if p.is_dir() and not p.is_symlink(): shutil.rmtree(p,ignore_errors=True)
+    def geo_asset(self, kind):
+        if kind not in ("geoip","geosite"):
+            raise Fault(400,"Неизвестный тип Geo-базы")
+        status=read(self.geo/"status.json",{})
+        generation=status.get("active")
+        if not status.get("core_ready") or status.get("state") not in ("running","checking","indexing","config-checking") or not generation:
+            raise Fault(409,"Дождитесь готовности Xray и окончания обновления Geo")
+        path=G["asset_dir"](self.geo,generation,G["BUILTIN"])/(kind+".dat")
+        facts=status.get("files",{}).get(kind,{})
+        version=digest([generation,facts.get("sha256"),asset_signature(path)])
+        return path,version,{"generation":generation,"sha256":facts.get("sha256"),
+                             "checked_at":facts.get("checked_at")}
+    def browse_geo(self,data):
+        kind=data.get("kind")
+        try:
+            path,version,meta=self.geo_asset(kind)
+            expected=data.get("version")
+            if expected is not None and expected!=version:
+                raise Fault(409,"Geo-база обновилась. Откройте актуальную категорию.","geo_changed")
+            result=self.geo_browser.browse(kind,path,version,data,meta["sha256"])
+            if self.geo_asset(kind)[1]!=version:
+                raise Fault(409,"Geo-база обновилась во время просмотра.","geo_changed")
+            return {**result,**meta,"kind":kind,"version":version}
+        except GeoBusy as exc:
+            raise Fault(429,str(exc),"geo_busy") from exc
+        except GeoBrowseError as exc:
+            raise Fault(400,str(exc),"geo_browse_error") from exc
+        except (OSError,G["UpdateError"]) as exc:
+            raise Fault(409,"Geo-база недоступна или обновляется. Повторите запрос.","geo_changed") from exc
     def policy(self):
         p=read(self.state/"policy.json")
         if p is None: p=read(self.config.parent/"policy.json",read(self.base/"policy.example.json"))
@@ -1354,6 +1385,7 @@ class Handler(BaseHTTPRequestHandler):
             elif route=="/api/sources/reveal": return self.js(200,st.reveal_source(data.get("index"),data.get("id")))
             elif route=="/api/sources/refresh": st.request_source_refresh(data.get("index"),data.get("id"))
             elif route=="/api/sources/settings": st.save_source_settings(data.get("settings"))
+            elif route=="/api/geo/browse": return self.js(200,st.browse_geo(data))
             elif route=="/api/geo/settings": st.save_settings(data.get("settings"))
             elif route=="/api/geo/refresh": st.refresh()
             elif route=="/api/router/status": st.record_router_status(data.get("report"))

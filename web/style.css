@@ -45,3 +45,21 @@ main,.page,.workflow{min-width:0}.workflow{display:grid;gap:12px;justify-items:s
 .password-workflow{justify-items:stretch}
 .password-form{width:100%;max-width:720px}
 .password-form>label{min-width:0}
+
+/* Routing: reorder draft rules and inspect the installed geodata in-place. */
+.rule-drag-handle{display:inline-flex;align-items:center;justify-content:center;cursor:grab;color:var(--muted);touch-action:none;user-select:none;font-size:17px;margin-right:8px;vertical-align:middle}
+.rule-drag-handle:active{cursor:grabbing}
+#routing td:first-child{white-space:nowrap}#routing tr.dragging td{opacity:.35}
+#routing tr.drop-before td{box-shadow:inset 0 3px var(--accent)}
+#routing tr.drop-after td{box-shadow:inset 0 -3px var(--accent)}
+.geo-link{color:var(--accent);white-space:normal;overflow-wrap:anywhere;max-width:100%;padding:2px 4px!important}
+.rule-geo-field{display:grid;gap:7px;min-width:0}
+.geo-picker{width:min(900px,calc(100vw - 28px));max-height:calc(100vh - 40px);overflow:auto;background:var(--panel)}
+.geo-picker-tools{display:grid;gap:10px}
+.geo-search-row{display:flex;align-items:end;gap:8px}.geo-search-row label{flex:1;min-width:0}
+.geo-picker-results{display:grid;gap:8px;margin:12px 0}
+.geo-scroll{max-height:43vh;overflow:auto;border:1px solid var(--line);border-radius:7px}
+.geo-scroll th{position:sticky;top:0;background:var(--panel);z-index:1}
+.geo-scroll td{overflow-wrap:anywhere;word-break:break-word}
+.geo-scroll .geo-code{white-space:normal;text-align:left;overflow-wrap:anywhere}
+.geo-pagination{margin-right:auto}.geo-picker-results select{width:auto;max-width:100%}

@@ -37,6 +37,25 @@ done
 python3 -c "import runpy,json; w=runpy.run_path(\"/usr/local/bin/xgw-web\"); c=json.load(open(\"live.json\")); tags=[n[\"tag\"] for n in c[\"outbounds\"] if n[\"protocol\"] in (\"vless\",\"hysteria\")]; b=w[\"parse_balancer\"](json.load(open(\"balance.json\")),tags); assert b and set(b[\"tags\"])==set(tags), b"
 curl -fsS --noproxy "*" http://127.0.0.1:11111/debug/vars > metrics.json
 python3 -c "import sys,json; sys.path.insert(0,\"/usr/local/share/xgw\"); from telemetry import outbound_counters; assert \"direct\" in outbound_counters(json.load(open(\"metrics.json\")),{\"direct\":\"direct\"})"
+# Verify the prebuilt indexes against the REAL bundled assets, and time
+# native category/record/reverse queries. The test MUST NOT rebuild indexes.
+python3 - <<PY
+import sys,pathlib,hashlib,time
+sys.path.insert(0,"/usr/local/share/xgw")
+from geo_browser import GeoBrowser,index_valid
+browser=GeoBrowser()
+base=pathlib.Path("/usr/local/share/xray")
+for kind,category,match in [("geoip","ru","77.88.8.8"),("geosite","cn","www.example.org")]:
+    path=base/(kind+".dat")
+    with path.open("rb") as f: sha=hashlib.file_digest(f,"sha256").hexdigest()
+    assert index_valid(path.with_suffix(".idx"),kind,sha,path.stat().st_size)
+    for req in [{"action":"categories","limit":1},{"action":"records","category":category,"limit":1},{"action":"reverse","match":match}]:
+        start=time.monotonic()
+        result=browser.browse(kind,path,sha,req,sha)
+        if req["action"]!="reverse": assert result["total"]>0
+        print("XGW GEO QUERY:",kind,req["action"],round(time.monotonic()-start,3),"s",result["total"],flush=True)
+PY
+echo "XGW GEODATA BROWSER SMOKE: OK"
 echo "XGW BALANCER AND TRAFFIC API SMOKE: OK"
 echo "XGW IMAGE SMOKE: OK (real Xray syntax, two modes, VLESS and Hysteria2)"
 '

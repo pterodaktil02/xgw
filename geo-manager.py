@@ -18,6 +18,10 @@ import time
 from urllib.parse import urlsplit
 import uuid
 
+# The installed supervisor lives in /usr/local/bin; shared modules are elsewhere.
+sys.path.insert(0,str(Path("/usr/local/share/xgw") if Path(__file__).resolve().parent==Path("/usr/local/bin") else Path(__file__).resolve().parent))
+from geo_browser import binary as geo_binary, index_path, index_valid
+
 KINDS = ("geoip", "geosite")
 LIMITS = {"geoip": 128 * 1024**2, "geosite": 128 * 1024**2}
 DEFAULT_FILE = Path("/usr/local/share/xgw/geo-settings.example.json")
@@ -387,6 +391,45 @@ class Manager:
                 if p.name not in (self.active,self.previous):
                     shutil.rmtree(p)
 
+    def prepare_indexes(self, directory, info, reuse=None, reuse_info=None):
+        """Generate/reuse the matching sidecars before publishing a generation.
+        The current Xray stays alive; the existing manager owns this transaction.
+        """
+        for kind in KINDS:
+            dat=directory/(kind+".dat"); idx=index_path(dat)
+            sha,size=info[kind]["sha256"],info[kind]["size"]
+            if index_valid(idx,kind,sha,size):continue
+            if reuse is not None and reuse_info and reuse_info[kind]["sha256"]==sha:
+                source=index_path(reuse/(kind+".dat"))
+                if index_valid(source,kind,sha,size):
+                    try:os.link(source,idx)
+                    except OSError:durable_copy(source,idx,8*1024**2)
+                    continue
+            self.write_status(state="indexing",core_ready=True,indexing={"kind":kind,"started_at":stamp()})
+            # Nice + one Go scheduler thread limits contention with live Xray.
+            env={**os.environ,"GOMAXPROCS":"1","GOMEMLIMIT":"64MiB"}
+            process=subprocess.Popen(["nice","-n","10",geo_binary(),"index",kind,str(dat),str(idx)],env=env,stdin=subprocess.DEVNULL)
+            try:
+                end=time.monotonic()+7200
+                while process.poll() is None:
+                    self.alive()
+                    if time.monotonic()>end:raise UpdateError("Geo index timed out")
+                    time.sleep(.15)
+                if process.returncode or not index_valid(idx,kind,sha,size):
+                    raise UpdateError("Geo index failed")
+            finally:stop_process(process)
+
+    def prepare_active_indexes(self):
+        # Migration from old XGW: the core is started first, then indexes are
+        # prepared. Failure disables only the viewer, not routing.
+        directory=asset_dir(self.state,self.active,self.builtin)
+        try:
+            self.prepare_indexes(directory,self.info)
+            self.write_status(state="running",core_ready=True,indexing=None,index_error=None)
+        except (OSError,ValueError,UpdateError):
+            self.write_status(state="running",core_ready=True,indexing=None,index_error="Geo index unavailable")
+            announce("Geo index unavailable; Xray continues")
+
     def update(self, mode, cfg):
         current = asset_dir(self.state,self.active,self.builtin)
         stage = Path(tempfile.mkdtemp(prefix="stage-",dir=self.state))
@@ -428,12 +471,15 @@ class Manager:
             for k in KINDS:
                 results[k].update(validation="Xray active config and category test passed",
                     test_tag=cfg[k]["test_tag"])
+            phase = "indexing"
             if all(results[k]["sha256"] == old[k]["sha256"] for k in KINDS):
+                self.prepare_indexes(current,old)
                 self.info = results
                 self.write_status(state="running",core_ready=True,last_success=stamp(),
-                                  last_result="unchanged",last_error=None,candidate_files={},failed_asset=None)
+                                  last_result="unchanged",last_error=None,candidate_files={},failed_asset=None,indexing=None,index_error=None)
                 announce("verified; unchanged, no restart")
                 return
+            self.prepare_indexes(stage,results,current,old)
             phase = "activation"
             if hashlib.sha256(self.config.read_bytes()).hexdigest()!=self.cfg_sha:
                 raise UpdateError("config changed; restart container explicitly")
@@ -443,7 +489,7 @@ class Manager:
             os.rename(stage,candidate); stage = None
             sync_dir(self.state)
             old_name = self.active
-            self.write_status(state="activating",core_ready=False,candidate_files=results)
+            self.write_status(state="activating",core_ready=False,candidate_files=results,indexing=None)
             self.stop_core()
             try:
                 self.start_core(candidate)
@@ -460,7 +506,7 @@ class Manager:
                 raise UpdateError("candidate failed; previous generation restored")
             self.active, self.previous, self.info = name, old_name, results
             self.write_status(state="running",core_ready=True,last_success=stamp(),
-                              last_result="updated",last_error=None,candidate_files={},failed_asset=None)
+                              last_result="updated",last_error=None,candidate_files={},failed_asset=None,indexing=None,index_error=None)
             announce("updated and activated "+name)
             self.prune()
         except (UpdateError,OSError,ValueError) as e:
@@ -469,7 +515,7 @@ class Manager:
             self.write_status(state="running" if self.core and self.core.poll() is None else "error",
                 core_ready=bool(self.core and self.core.poll() is None),
                 last_result="failed",last_error=phase+": "+msg,failed_asset=phase,
-                candidate_files=results)
+                candidate_files=results,indexing=None)
             announce("update failed; "+phase+": "+msg)
             if self.core is None or self.core.poll() is not None: raise CoreExit()
         finally:
@@ -616,6 +662,7 @@ class Manager:
 
     def loop(self):
         self.startup()
+        self.prepare_active_indexes()
         # No network update during boot. Persist the last attempt across restarts.
         try:
             last = float(self.status.get("last_attempt_epoch",0))

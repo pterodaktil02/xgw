@@ -25,6 +25,16 @@ class FakeManager(g.Manager):
         self.starts=[]; self.downloads=[]; self.validations=[]; self.fail_validate=False
         self.fail_start=False; self.fail_download=False; self.bad_hash=False
         self.payloads={'geoip':b'new geoip','geosite':b'new geosite'}
+    def prepare_indexes(self,directory,info,reuse=None,reuse_info=None):
+        self.index_calls=getattr(self,"index_calls",[])
+        self.index_calls.append((directory,dict(info)))
+        if getattr(self,"fail_index",False):
+            raise g.UpdateError("Geo index failed")
+        for kind in g.KINDS:
+            path=directory/(kind+".idx")
+            if not path.exists():
+                g.atomic_json(path,{"schema":1,"kind":kind,"sha256":info[kind]["sha256"],"size":info[kind]["size"],
+                    "categories":[{"code":"fixture","start":0,"end":info[kind]["size"],"count":0,"reverse":False}]})
     def validate(self,directory,tags=None):
         self.validations.append((directory,tags))
         if self.fail_validate: raise g.UpdateError('Xray rejected test category')
@@ -260,6 +270,51 @@ class GeoTests(unittest.TestCase):
         self.assertEqual(len(self.m.downloads),2)
         self.assertTrue(all(u.endswith('sha256sum') for u in self.m.downloads))
         self.assertEqual(self.m.status['last_result'],'unchanged')
+    def test_index_failure_preserves_active_generation(self):
+        self.m.fail_index=True
+        self.m.update("remote",self.cfg)
+        self.assertEqual(self.ptr()["active"],"builtin")
+        self.assertEqual(len(self.m.starts),1)
+        self.assertEqual(self.m.status["failed_asset"],"indexing")
+        self.assertTrue(self.m.status["core_ready"])
+        self.assertFalse(any(self.state.glob("stage-*")))
+
+    def test_generation_contains_both_indexes_before_switch(self):
+        self.m.update("remote",self.cfg)
+        gen=self.state/self.ptr()["active"]
+        for kind in g.KINDS:
+            idx=gen/(kind+".idx")
+            data=g.read_json(idx)
+            self.assertEqual(data["sha256"],sha((gen/(kind+".dat")).read_bytes()))
+        self.assertEqual(self.m.status["last_result"],"updated")
+
+    def test_native_manager_index_reuse_and_restart(self):
+        # Exercise the actual prepare_indexes implementation, with a simulated
+        # native process (unit tests do not require a Go toolchain).
+        old=self.builtin
+        info=g.facts(old)
+        stage=self.state/"candidate";stage.mkdir()
+        for kind in g.KINDS:
+            (stage/(kind+".dat")).write_bytes((old/(kind+".dat")).read_bytes())
+        calls=[]
+        class Done:
+            returncode=0
+            def poll(self):return 0
+        def native(args,**kw):
+            kind,dat,idx=args[-3:]
+            data=Path(dat).read_bytes()
+            calls.append(kind)
+            g.atomic_json(Path(idx),{"schema":1,"kind":kind,"sha256":sha(data),"size":len(data),
+                "categories":[{"code":"fixture","start":0,"end":len(data),"count":0,"reverse":False}]})
+            return Done()
+        with patch.object(g.subprocess,"Popen",side_effect=native):
+            g.Manager.prepare_indexes(self.m,old,info)
+            self.assertEqual(calls,["geoip","geosite"])
+            g.Manager.prepare_indexes(self.m,old,info)
+            self.assertEqual(len(calls),2)
+            (stage/"geosite.dat").write_bytes(b"changed")
+            g.Manager.prepare_indexes(self.m,stage,g.facts(stage),old,info)
+            self.assertEqual(calls,["geoip","geosite","geosite"])
     def test_bad_checksum_and_download_preserve(self):
         for failure in ('bad_hash','fail_download','fail_validate'):
             setattr(self.m,failure,True)

@@ -19,3 +19,9 @@
 !telemetry.py
 !release_check.py
 !traffic-nft.sh
+
+!geo_browser.py
+
+!geodata/
+!geodata/**
+!bench-geodata.py
