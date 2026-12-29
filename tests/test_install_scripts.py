@@ -20,7 +20,7 @@ class InstallTests(unittest.TestCase):
     def test_online_install_selects_storage_and_pinned_image(self):
         src=(ROOT/'install.rsc').read_text()
         self.assertIn(':local xgwSource "auto"',src)
-        self.assertIn(':local xgwVersion "0.9.2"',src)
+        self.assertIn(':local xgwVersion "0.9.3"',src)
         self.assertIn('($xgwDiskCount != 1)',src)
         self.assertIn('($xgwMatches > 1)',src)
         self.assertIn(':set xgwUSB $xgwTarDisk',src)

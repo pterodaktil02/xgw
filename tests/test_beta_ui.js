@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),assert=require('assert');
 const html=fs.readFileSync('web/index.html','utf8'),js=fs.readFileSync('web/app.js','utf8');
-assert(html.includes('XGW 0.9.2 Beta'));
+assert(html.includes('XGW 0.9.3 Beta'));
 for (const tab of ['access','updates']){
   assert(html.includes('data-tab="'+tab+'"'));
   assert(html.includes('section id="'+tab+'"'));

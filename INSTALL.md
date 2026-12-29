@@ -1,6 +1,6 @@
 # Установка и обновление XGW
 
-Версия 0.9.2 Beta. Подготовлена для ARM64, RouterOS 7.25+;
+Версия 0.9.3 Beta. Подготовлена для ARM64, RouterOS 7.25+;
 RSC необходимо испытать на чистом стенде. Существующую сеть RouterOS
 (основной LAN, WAN и DHCP) устанавливать заново не нужно.
 
@@ -66,8 +66,8 @@ USB с ext4 — заранее копировать образ, скрипты �
 3. В Terminal импортируйте скрипт, указав фактическую точку монтирования:
 
    ```routeros
-   /import file-name=usb1-fs/xgw-0.9.2-arm64-install/install.rsc verbose=yes dry-run
-   /import file-name=usb1-fs/xgw-0.9.2-arm64-install/install.rsc
+   /import file-name=usb1-fs/xgw-0.9.3-arm64-install/install.rsc verbose=yes dry-run
+   /import file-name=usb1-fs/xgw-0.9.3-arm64-install/install.rsc
    ```
 
 ### После запуска установщика
@@ -125,8 +125,8 @@ USB с ext4 — заранее копировать образ, скрипты �
 Запуск:
 
 ```routeros
-/import file-name=usb1-fs/xgw-0.9.2-arm64-install/update.rsc verbose=yes dry-run
-/import file-name=usb1-fs/xgw-0.9.2-arm64-install/update.rsc
+/import file-name=usb1-fs/xgw-0.9.3-arm64-install/update.rsc verbose=yes dry-run
+/import file-name=usb1-fs/xgw-0.9.3-arm64-install/update.rsc
 ```
 
 Обновление распаковывает новый контейнер рядом со старым, отключает только

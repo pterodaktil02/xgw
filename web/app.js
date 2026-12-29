@@ -374,7 +374,7 @@ function reactivation(){
 function updates(){
   const root=$('updates'),r=updateResult;
   root.replaceChildren(reactivation(),panel('Версия XGW',el('div',{class:'workflow'},
-    fact('Установлено',(state.version||'0.9.2')+' Beta'),
+    fact('Установлено',(state.version||'0.9.3')+' Beta'),
     fact('Доступный выпуск',r?.available?(r.available+(r.beta?' Beta':'')):'—'),
     r?.error?el('p',{class:'error'},r.error):null,
     r?.checked&&!r.newer?el('p',{class:'muted'},'Более нового готового выпуска не найдено.'):null,
