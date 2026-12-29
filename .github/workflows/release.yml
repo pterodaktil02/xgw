@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
       packages: write
@@ -28,9 +28,6 @@ jobs:
           python3 -m unittest discover -s tests -v
           node --check web/app.js
           for test in tests/*.js; do node "$test"; done
-      - uses: docker/setup-qemu-action@v3
-        with:
-          platforms: arm64
       - uses: docker/setup-buildx-action@v3
       - name: Build and run real Xray smoke test
         run: bash build.sh && bash test-image.sh
