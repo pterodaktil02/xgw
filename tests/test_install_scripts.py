@@ -189,4 +189,60 @@ class InstallTests(unittest.TestCase):
         self.assertIn('/container find where name=$previousName',src)
         self.assertNotIn('/container find where name=(',src)
 
+    def test_lifecycle_waits_through_nil_states(self):
+        for name, old, target in (("update.rsc", "old", "next"),
+                                  ("rollback.rsc", "current", "previous")):
+            src=(ROOT/name).read_text()
+            for ct in (old,target):
+                # Both the normal path and recovery issue exactly one command,
+                # only after the appropriate explicit RouterOS flag is true.
+                stop=f'[/container get ${ct} stopped] != true)) do={{'
+                run=f'[/container get ${ct} running] != true)) do={{'
+                pos=src.index(f'/container stop ${ct}')
+                self.assertIn(stop,src[:pos].split(':local stopIssued false')[-1])
+                self.assertIn(f'($stopIssued = false) && ([/container get ${ct} running] = true)',src[:pos].split(':local stopIssued false')[-1])
+                pos=src.index(f'/container start ${ct}')
+                self.assertIn(run,src[:pos].split(':local startIssued false')[-1])
+                self.assertIn(f'($startIssued = false) && ([/container get ${ct} stopped] = true)',src[:pos].split(':local startIssued false')[-1])
+            self.assertIn('after autostart change',src)
+            self.assertIn(':for xgwTry from=1 to=10',src)
+            self.assertIn('XGW-CONNTRACK-FINAL',src)
+            self.assertIn('XGW-CONNTRACK-QUERY-ERROR',src)
+            self.assertLess(src.index('XGW-CONNTRACK-FINAL'),src.index(f'/container stop ${old}'))
+            self.assertNotIn('/ip firewall mangle enable',src)
+
+    def test_watchdog_nil_and_upgrade_existing_script(self):
+        from router_policy import bootstrap_rsc
+        self.assertIn(':if ($alive != true) do={',bootstrap_rsc())
+        self.assertNotIn(':if ($alive = false) do={',bootstrap_rsc())
+        src=(ROOT/'update.rsc').read_text()
+        mutation=src.index('/system script set $scriptID source=$watchSource')
+        self.assertLess(src.index('/ip firewall mangle disable $gate'),mutation)
+        self.assertLess(src.index('Ambiguous XGW watchdog condition'),mutation)
+        self.assertLess(mutation,src.index('/container stop $old'))
+        self.assertIn('XGW-WATCHDOG-UPDATED',src)
+        self.assertNotIn('/system scheduler remove',src)
+
+    def test_retry_journal_and_archive_before_removal(self):
+        src=(ROOT/'retry.rsc').read_text()
+        journal=src.index('/file set $journalID contents=$record')
+        verify=src.index('Retry journal write/verify failed')
+        rename=src.index('/file set $backupID name=$archive')
+        archive_verified=src.index('XGW-RETRY-ARCHIVE-OK')
+        remove=src.index('/container remove $failed')
+        finish=src.index('/file remove $journalID')
+        self.assertLess(src.index('XGW-RETRY-CHECK-ONLY'),journal)
+        self.assertEqual(sorted([journal,verify,rename,archive_verified,remove,finish]),[journal,verify,rename,archive_verified,remove,finish])
+        for guard in ('Retry journal image mismatch','Ambiguous retry backup/archive','Archive appeared without a verified journal','Failed root shared with another container','Failed root overlaps a mount','Failed container identity/status changed'):
+            self.assertLess(src.index(guard),remove)
+        self.assertIn('[$fingerprint $archive $expected] != $digest',src[rename:archive_verified])
+        self.assertIn('XGW-RETRY-RESUMED',src)
+        self.assertIn('XGW-RETRY-NOTHING-TO-DO',src)
+        self.assertIn('Failed container or root remains',src[remove:finish])
+        self.assertEqual(src.count('/file remove '),1)
+        self.assertEqual(src.count('/container remove '),1)
+        self.assertNotIn('/container start ',src)
+        self.assertNotIn('/ip firewall ',src)
+        self.assertLess((ROOT/'update.rsc').read_text().index('Unfinished retry journal'),(ROOT/'update.rsc').read_text().index('/container add name=$xgwNext'))
+
 if __name__=='__main__': unittest.main()

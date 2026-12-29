@@ -67,6 +67,23 @@ class IntegrityTests(unittest.TestCase):
         update['size']=3
         self.assertIsNone(select_release([row],lambda t:raw)['command'])
 
+    def test_retry_manifest_compatibility_and_verified_command(self):
+        tag='v1.2.3'
+        scripts={name:{'sha512':'b'*128,'size':222} for name in SCRIPT_NAMES}
+        manifest={'schema':2,'tag':tag,**PIN,'scripts':scripts}
+        for names in (SCRIPT_NAMES[:3],SCRIPT_NAMES[:4],SCRIPT_NAMES):
+            data=json.dumps({**manifest,'scripts':{name:scripts[name] for name in names}}).encode()
+            self.assertEqual(set(parse_manifest(data,tag)['scripts']),set(names))
+        for bad in (None,[],{'retry.rsc':scripts['retry.rsc']}, {**scripts,'unknown.rsc':scripts['retry.rsc']}, {**scripts,'retry.rsc':{'sha512':'bad','size':222}}):
+            with self.assertRaises(ValueError):
+                parse_manifest(json.dumps({**manifest,'scripts':bad}).encode(),tag)
+        command=fetch_command(tag,'retry.rsc',**scripts['retry.rsc'])
+        self.assertIn('/v1.2.3/retry.rsc',command)
+        self.assertLess(command.index('transform=sha512'),command.index('/import file-name='))
+        self.assertNotIn('xgwReleasePin',command)
+        workflow=(ROOT/'.github/workflows/release.yml').read_text()
+        self.assertEqual(workflow.count('install.rsc update.rsc rollback.rsc cleanup.rsc retry.rsc'),3)
+
     def test_rollback_hash_from_local_image(self):
         data=(ROOT/'rollback.rsc').read_bytes()
         cmd=rollback_command();self.assertIn(hashlib.sha512(data).hexdigest(),cmd);self.assertNotIn('xgwReleasePin',cmd)

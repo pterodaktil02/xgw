@@ -26,7 +26,8 @@ class ConntrackTests(unittest.TestCase):
             bootstrap_rsc(),
             Path("update.rsc").read_text(),
         ):
-            self.assertIn(":for xgwTry from=1 to=3", r)
+            rounds = 10 if "XGW-UPDATE-PREFLIGHT-OK" in r else 3
+            self.assertIn(f":for xgwTry from=1 to={rounds}", r)
             self.assertIn(":onerror xgwCleanError in={", r)
             self.assertNotIn("in=[/ip firewall connection find", r)
 

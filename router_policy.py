@@ -545,7 +545,7 @@ def _bootstrap_install_rsc():
         '        :local ct [/container find where name="xgw"]',
         '        :local alive false',
         '        :if ([:len $ct] = 1) do={ :do { :set alive [/container get $ct running] } on-error={} }',
-        '        :if ($alive = false) do={',
+        '        :if ($alive != true) do={',
         '          /ip firewall mangle disable $gate',
         '          :local xgwClean false',
         '          :local xgwPending [:toarray ""]',

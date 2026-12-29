@@ -16,7 +16,7 @@ def version(tag):
     m = TAG.fullmatch(tag) if isinstance(tag,str) else None
     return tuple(map(int,m.groups())) if m else None
 
-SCRIPT_NAMES = ("install.rsc", "update.rsc", "rollback.rsc", "cleanup.rsc")
+SCRIPT_NAMES = ("install.rsc", "update.rsc", "rollback.rsc", "cleanup.rsc", "retry.rsc")
 MAX_SCRIPT = 60 * 1024  # RouterOS file contents is limited; never hash a prefix.
 MAX_MANIFEST = 8192
 HASH512 = re.compile(r"[0-9a-f]{128}\Z")
@@ -81,7 +81,8 @@ def parse_manifest(data, tag):
         raise ValueError("Invalid checksum manifest")
     manifest=json.loads(data)
     if (not isinstance(manifest,dict) or manifest.get("schema") != 2 or
-        manifest.get("tag") != tag or set(manifest.get("scripts",{})) not in (set(SCRIPT_NAMES),set(SCRIPT_NAMES)-{"cleanup.rsc"})):
+        manifest.get("tag") != tag or not isinstance(manifest.get("scripts"),dict) or
+        not set(SCRIPT_NAMES[:3]) <= manifest["scripts"].keys() <= set(SCRIPT_NAMES)):
         raise ValueError("Invalid checksum manifest")
     image_pin(tag,manifest.get("image_digest"),manifest.get("image_id"))
     for name,meta in manifest["scripts"].items():

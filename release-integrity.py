@@ -53,8 +53,11 @@ def generate(root, tag, digest, local_id, registry_manifest):
     notes=["Бета для ARM64. Переход с 0.9.0 и более ранних версий — чистая установка. См. INSTALL.md.",
            f"Образ ARM64: `ghcr.io/pterodaktil02/xgw:{VERSION}@{digest}`.",
            "Команды ниже привязаны к этому выпуску по длине и SHA-512 RSC, а образ GHCR — по digest и ID конфигурации. Проверка целостности не является независимой подписью автора; доверяйте только проверенному релизу."]
-    for name,title in zip(SCRIPT_NAMES,("Установка","Обновление","Откат","Очистка после проверки новой версии")):
-        notes.append(f"## {title}\n\n```routeros\n{fetch_command(tag,name,**scripts[name],**pin)}\n```")
+    for name,title in zip(SCRIPT_NAMES,("Установка","Обновление","Откат","Очистка после проверки новой версии", "Подготовка повторного обновления (только после отката)")):
+        warning = ""
+        if name == "retry.rsc":
+            warning = "После успешного отката на предыдущую версию, если требуется повторить именно этот выпуск: скрипт архивирует завершённую резервную копию и удаляет только остановленный контейнер неудачного выпуска. Не запускайте при работающей целевой версии.\n\n"
+        notes.append(f"## {title}\n\n{warning}```routeros\n{fetch_command(tag,name,**scripts[name],**pin)}\n```")
     (root/"release-notes.md").write_text("\n\n".join(notes)+"\n",encoding="utf-8")
 
 

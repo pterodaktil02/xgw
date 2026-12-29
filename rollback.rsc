@@ -41,18 +41,29 @@
     :if ([:len $gate] = 1) do={ /ip firewall mangle disable $gate }
     :local xgwClean false
     :local xgwPending [:toarray ""]
-    :for xgwTry from=1 to=3 do={
+    :for xgwTry from=1 to=10 do={
       :if (!$xgwClean) do={
         :onerror xgwCleanError in={
+          :local removeErrors 0
           :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
           :foreach xgwID in=$xgwPending do={
-            :do { /ip firewall connection remove $xgwID } on-error={}
+            :do { /ip firewall connection remove $xgwID } on-error={ :set removeErrors ($removeErrors + 1) }
           }
           :set xgwPending [/ip firewall connection find where connection-mark="xgw-lan"]
-          :if ([:len $xgwPending] = 0) do={ :set xgwClean true }
-        } do={}
-        :if (!$xgwClean) do={ :delay 200ms }
+          :local remaining [:len $xgwPending]
+          :put ("XGW-CONNTRACK|attempt=" . $xgwTry . "|remaining=" . $remaining . "|remove-errors=" . $removeErrors)
+          :if ($remaining = 0) do={ :set xgwClean true }
+        } do={ :put ("XGW-CONNTRACK-QUERY-ERROR|" . $xgwCleanError) }
+        :if (!$xgwClean) do={ :delay 1s }
       }
+    }
+    # A flow can disappear during the last removal. Confirm an empty table again.
+    :if (!$xgwClean) do={
+      :onerror xgwCleanError in={
+        :local remaining [:len [/ip firewall connection find where connection-mark="xgw-lan"]]
+        :put ("XGW-CONNTRACK-FINAL|remaining=" . $remaining)
+        :if ($remaining = 0) do={ :set xgwClean true }
+      } do={ :put ("XGW-CONNTRACK-QUERY-ERROR|" . $xgwCleanError) }
     }
     :if (!$xgwClean) do={ :error "XGW: conntrack cleanup incomplete; current container untouched, gate disabled" }
     :set boot [/container get $current start-on-boot]
@@ -76,24 +87,41 @@
     :if ([:len $stale] = 1) do={ /file remove $stale }
     /container set $current name=$failedName
     /container set $previous name=xgw
-    /container start $previous
+    :if ([/container get $current stopped] != true) do={ :error "Current container no longer stopped" }
     :set wait 0
-    :while (($wait < 60) && ([/container get $previous running] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+    :local startIssued false
+    :while (($wait < 60) && ([/container get $previous running] != true)) do={
+      :if (($startIssued = false) && ([/container get $previous stopped] = true)) do={
+        /container start $previous
+        :set startIssued true
+        :put "XGW-ROLLBACK-START-ISSUED"
+      }
+      :delay 2s
+      :set wait ($wait + 1)
+    }
     :if ([/container get $previous running] != true) do={ :error "Previous container start timeout" }
     :delay 10s
     :if ([/container get $previous running] != true) do={ :error "Previous container exited" }
     /container set $previous start-on-boot=$boot
+    :set wait 0
+    :while (($wait < 30) && ([/container get $previous running] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+    :if ([/container get $previous running] != true) do={ :error "Previous container not running after autostart change" }
+    :delay 2s
+    :if ([/container get $previous running] != true) do={ :error "Previous container not running after autostart change" }
     :put "XGW-ROLLBACK-STARTED; verify panel and Xray; gate remains disabled"
   } do={
     :put ("XGW-ROLLBACK-ERROR|" . $rollbackError)
     :if ($switching = true) do={
       :onerror recoveryError in={
         /container set $previous start-on-boot=no
-        :if ([/container get $previous running] = true) do={
-          /container stop $previous
-        }
         :local wait 0
+        :local stopIssued false
         :while (($wait < 30) && ([/container get $previous stopped] != true)) do={
+          :if (($stopIssued = false) && ([/container get $previous running] = true)) do={
+            /container stop $previous
+            :set stopIssued true
+            :put "XGW-ROLLBACK-RECOVERY-STOP-ISSUED"
+          }
           :delay 2s
           :set wait ($wait + 1)
         }
@@ -106,12 +134,14 @@
         :if ([/container get $current name] != "xgw") do={
           /container set $current name=xgw
         }
-        /container set $current start-on-boot=$boot
-        :if ([/container get $current stopped] = true) do={
-          /container start $current
-        }
         :set wait 0
+        :local startIssued false
         :while (($wait < 60) && ([/container get $current running] != true)) do={
+          :if (($startIssued = false) && ([/container get $current stopped] = true)) do={
+            /container start $current
+            :set startIssued true
+            :put "XGW-ROLLBACK-RECOVERY-START-ISSUED"
+          }
           :delay 2s
           :set wait ($wait + 1)
         }
@@ -119,6 +149,12 @@
         :if ([/container get $current running] != true) do={
           :error "Recovery: original container not running"
         }
+        /container set $current start-on-boot=$boot
+        :set wait 0
+        :while (($wait < 30) && ([/container get $current running] != true)) do={ :delay 2s; :set wait ($wait + 1) }
+        :if ([/container get $current running] != true) do={ :error "Recovery: original container not running after autostart change" }
+        :delay 2s
+        :if ([/container get $current running] != true) do={ :error "Recovery: original container not running after autostart change" }
         :put "XGW-ROLLBACK-RECOVERED"
       } do={
         :put ("XGW-ROLLBACK-RECOVERY-ERROR|" . $recoveryError)
