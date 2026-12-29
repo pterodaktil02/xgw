@@ -37,7 +37,7 @@ function login(err=''){$('app').hidden=true;$('login').hidden=false;$('login-err
 async function api(path,body){let options={cache:'no-store',credentials:'same-origin'};if(body!==undefined){options.method='POST';options.headers={'Content-Type':'application/json','X-XGW-Request':'1','X-CSRF-Token':csrf};options.body=JSON.stringify(body)}let r=await fetch(path,options);let j=await r.json();if(!r.ok){if(r.status===401&&path!=='/api/login')login('Сеанс завершён');throw Error(j.error||'Ошибка запроса')}return j}
 async function load(reset=false){state=await api('/api/state');if(!draft||reset||!dirty)draft=structuredClone(state.policy);$('side-status').replaceChildren(el('span',{class:'dot '+(state.geo.core_ready?'good':'bad')}),state.geo.core_ready?'Ядро готово':'Ядро недоступно');$('build-top').disabled=state.job.state==='building'||!!state.router_transaction;render()}
 async function operation(fn,success){try{await fn();if(success)message(success);await load()}catch(e){message(e.message,'error')}}
-function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button'))b.classList.toggle('active',b.dataset.tab===tab);$('build-top').hidden=!['servers','routing','releases'].includes(tab);$('page-action').hidden=tab!=='updates';$('page-action').textContent='Проверить обновления';$('reload').hidden=tab==='updates';({overview,lan,servers,routing,geo,releases,access,updates}[tab])()}
+function render(){if(!state)return;$('page-title').textContent=labels[tab][0];$('page-desc').textContent=labels[tab][1];for(const k of Object.keys(labels))$(k).hidden=k!==tab;for(const b of $('nav').querySelectorAll('button')){const active=b.dataset.tab===tab;b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')}$('build-top').hidden=!['servers','routing','releases'].includes(tab);$('page-action').hidden=tab!=='updates';$('page-action').textContent='Проверить обновления';$('reload').hidden=tab==='updates';({overview,lan,servers,routing,geo,releases,access,updates}[tab])()}
 const modes={off:'Выключен',selected:'Выбранные устройства',all:'Весь LAN'};
 function textDialog(title,content){
   const d=el('dialog',{},el('div',{class:'dialog-head'},el('h2',{},title)));
@@ -416,8 +416,8 @@ function trafficGraph(data,step,period){
   c.fillStyle='#e2e8eb';for(let i=0;i<4;i++){let y=i*42+6;c.fillRect(0,y,900,1)}
   const w=900/n;
   for(let i=0;i<n;i++){const p=points.get(end-(n-1-i)*step);if(!p)continue;
-    for(let d=0;d<2;d++){const h=p[d]/max*132;if(!h)continue;c.fillStyle=d?'#087e90':'#91aeca';c.fillRect(i*w+d*w/2,140-h,Math.max(1,w/2-.5),h)}}
-  return el('div',{},el('div',{class:'chart-scale'},bytes(max)+' / интервал'),canvas,el('div',{class:'chart-scale'},'−'+trafficPeriods[period],el('span',{},'Сейчас')),el('p',{class:'subtle'},'↓ бирюзовый · ↑ синий · пустые интервалы — нет записанного трафика или измерений.'));
+    for(let d=0;d<2;d++){const h=p[d]/max*132;if(!h)continue;c.fillStyle=d?'#aa4b13':'#2856bb';c.fillRect(i*w+d*w/2,140-h,Math.max(1,w/2-.5),h)}}
+  return el('div',{},el('div',{class:'chart-scale'},bytes(max)+' / интервал'),canvas,el('div',{class:'chart-scale'},'−'+trafficPeriods[period],el('span',{},'Сейчас')),el('p',{class:'subtle'},'↓ медный · ↑ синий · пустые интервалы — нет записанного трафика или измерений.'));
 }
 function trafficTable(data,kind,labels){
   const devices=new Map((state.router_devices?.devices||[]).map(d=>[d.ip,d]));
