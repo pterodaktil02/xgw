@@ -11,15 +11,25 @@ ARG TARGETARCH
 WORKDIR /src
 ENV GOTOOLCHAIN=local GOPROXY=off
 COPY geodata/ ./
-RUN go test ./... && mkdir -p /out && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/xgw-geodata-host . && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/xgw-geodata .
+RUN go test ./... && mkdir -p /out && go version > /out/go-version.txt && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/xgw-geodata-host . && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/xgw-geodata .
 COPY --from=upstream /usr/local/share/xray/ /assets/
 RUN /out/xgw-geodata-host index geoip /assets/geoip.dat /out/geoip.idx && /out/xgw-geodata-host index geosite /assets/geosite.dat /out/geosite.idx
 FROM ${HELPER_IMAGE}
+LABEL org.opencontainers.image.source="https://github.com/pterodaktil02/xgw" \
+      org.opencontainers.image.licenses="LicenseRef-XGW-1.0"
 RUN apk add --no-cache ca-certificates curl iproute2 nftables jq python3 sqlite-libs openssl
 COPY --from=upstream /usr/local/bin/xray /usr/local/bin/xray
 COPY --from=upstream /usr/local/share/xray/ /usr/local/share/xray/
 COPY --from=geobuild /out/xgw-geodata /usr/local/bin/xgw-geodata
 COPY --from=geobuild /out/geoip.idx /out/geosite.idx /usr/local/share/xray/
+COPY LICENSE THIRD_PARTY_NOTICES.md /usr/local/share/xgw/
+COPY licenses/ /usr/local/share/xgw/licenses/
+COPY --from=geobuild /usr/local/go/LICENSE /usr/local/share/xgw/licenses/Go-LICENSE.txt
+COPY --from=geobuild /usr/local/go/PATENTS /usr/local/share/xgw/licenses/Go-PATENTS.txt
+COPY --from=geobuild /out/go-version.txt /usr/local/share/xgw/licenses/
+RUN apk info -v > /usr/local/share/xgw/licenses/alpine-packages.txt \
+    && sha256sum /usr/local/share/xray/geoip.dat /usr/local/share/xray/geosite.dat > /usr/local/share/xgw/licenses/bundled-geo.sha256
+
 COPY entrypoint.sh /usr/local/bin/xgw-entrypoint
 COPY traffic-nft.sh /usr/local/bin/xgw-traffic-setup
 COPY geo-manager.py /usr/local/bin/xgw-geo

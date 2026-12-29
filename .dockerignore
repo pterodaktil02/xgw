@@ -29,3 +29,8 @@
 !rollback.rsc
 
 !cleanup.rsc
+
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!licenses/
+!licenses/**

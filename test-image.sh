@@ -7,6 +7,12 @@ docker run --rm --platform linux/arm64 --network none \
   --entrypoint /bin/sh "$TAG" -ec '
 umask 077
 cd "$(mktemp -d)"
+test -s /usr/local/share/xgw/LICENSE
+test -s /usr/local/share/xgw/THIRD_PARTY_NOTICES.md
+for notice in MPL-2.0.txt Go-LICENSE.txt Go-PATENTS.txt go-version.txt alpine-packages.txt bundled-geo.sha256; do
+  test -s "/usr/local/share/xgw/licenses/$notice"
+done
+sha256sum -c /usr/local/share/xgw/licenses/bundled-geo.sha256
 cat > links.txt <<LINKS
 vless://00000000-0000-4000-8000-000000000002@192.0.2.2:443?security=tls&type=xhttp&encryption=none&sni=tls.example.test&host=cdn.example.test&path=%2Ffixture&mode=auto&alpn=h2&fp=chrome#fixture-vless
 hy2://synthetic@node.example.test:443?security=tls&obfs=salamander&obfs-password=synthetic&sni=site.example.test#fixture-hy2
